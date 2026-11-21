@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Replay & Course Video Player — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="logo.png">
+  <!-- Mux Player Web Component via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mux/mux-player"></script>
+  <style>
+    .replay-container {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      height: calc(100vh - 65px);
+      overflow: hidden;
+      background-color: var(--bg-primary);
+    }
+
+    @media (max-width: 900px) {
+      .replay-container {
+        grid-template-columns: 1fr;
+        height: auto;
+        overflow: visible;
+      }
+    }
+
+    .player-area {
+      display: flex;
+      flex-direction: column;
+      background-color: #030712;
+      overflow-y: auto;
+    }
+
+    .player-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #000;
+      min-height: 360px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Moving Student Email Watermark Overlay (Phase 4 Video Protection) */
+    .video-watermark-overlay {
+      position: absolute;
+      top: 24px;
+      right: 28px;
+      z-index: 15;
+      pointer-events: none;
+      user-select: none;
+      color: rgba(255, 255, 255, 0.4);
+      font-size: 0.78rem;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      background: rgba(0, 0, 0, 0.35);
+      padding: 0.25rem 0.65rem;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      animation: driftWatermark 35s ease-in-out infinite alternate;
+    }
+
+    @keyframes driftWatermark {
+      0% { top: 20px; right: 25px; }
+      25% { top: 30px; right: calc(100% - 280px); }
+      50% { top: calc(100% - 65px); right: 40px; }
+      75% { top: calc(100% - 85px); right: calc(100% - 300px); }
+      100% { top: 40px; right: 50px; }
+    }
+
+    mux-player {
+      width: 100%;
+      height: 100%;
+      max-height: 80vh;
+      --primary-color: #4f46e5;
+      --secondary-color: #06b6d4;
+    }
+
+    .video-info-bar {
+      padding: 1.25rem 1.5rem;
+      background-color: var(--bg-surface);
+      border-top: 1px solid var(--border-color);
+    }
+  </style>
+</head>
+<body style="overflow: hidden;">
+  <!-- Navigation Header -->
+  <header class="navbar" style="padding: 0.5rem 1rem;">
+    <div style="display: flex; align-items: center; gap: 1rem;">
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage">
+      </a>
+      <div>
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <h2 id="video-header-title" style="font-size: 1.05rem; font-weight: 700;">Loading replay...</h2>
+          <span id="video-type-badge" class="badge-role badge-student" style="font-size: 0.7rem; padding: 0.1rem 0.4rem;">REPLAY</span>
+        </div>
+        <div id="video-course-name" style="font-size: 0.75rem; color: var(--text-muted);">Course</div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 0.75rem;">
+      <a id="btn-back-link" href="/student-dashboard.html" class="btn btn-secondary btn-sm">
+        &larr; Back to Dashboard
+      </a>
+    </div>
+  </header>
+
+  <!-- Player + Side Panel Layout -->
+  <div class="replay-container">
+    <!-- Left: Video Player -->
+    <div class="player-area">
+      <div class="player-viewport" id="player-wrapper">
+        <div id="player-loading" style="color: var(--text-muted); text-align: center; padding: 2rem;">
+          <div class="spinner" style="margin: 0 auto 0.75rem auto;"></div>
+          <div>Initializing secure playback session...</div>
+        </div>
+      </div>
+
+      <div class="video-info-bar">
+        <h1 id="video-main-title" style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.4rem;"></h1>
+        <div style="display: flex; gap: 1rem; color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 0.75rem;">
+          <span id="video-date"></span>
+          <span>•</span>
+          <span id="video-duration"></span>
+          <span>•</span>
+          <span style="color: var(--accent-success);">Adaptive Low-Bandwidth HLS</span>
+        </div>
+        <p id="video-description" style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5;"></p>
+      </div>
+    </div>
+
+    <!-- Right: Sidebar (Archived Chat, Notes & Resources) -->
+    <div class="room-sidebar">
+      <div class="sidebar-tabs">
+        <button class="tab-btn active" data-tab="tab-chat">Saved Chat</button>
+        <button class="tab-btn" data-tab="tab-notes">Notes & Resources</button>
+      </div>
+
+      <!-- Saved Chat History -->
+      <div id="tab-chat" class="tab-content active">
+        <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+          Chat conversation recorded live during this class session.
+        </div>
+        <div id="replay-chat-container" class="chat-messages" style="flex: 1;">
+          <div style="color: var(--text-muted); font-size: 0.8rem; text-align: center; margin: 1rem 0;">
+            No live messages recorded for this session.
+          </div>
+        </div>
+      </div>
+
+      <!-- Notes & Resources -->
+      <div id="tab-notes" class="tab-content">
+        <div id="replay-notes-container">
+          <div style="color: var(--text-muted); font-size: 0.85rem;">Loading notes...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initReplayPage } from './js/replay.js';
+    initReplayPage();
+  </script>
+</body>
+</html>

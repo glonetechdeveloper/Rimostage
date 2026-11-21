@@ -1,0 +1,19 @@
+{
+  "name": "rimostage",
+  "version": "1.0.0",
+  "description": "Platform for hosting courses, live classes and meetings with live stage compositing",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@mux/mux-node": "^15.5.0",
+    "@supabase/supabase-js": "^2.119.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "livekit-server-sdk": "^2.9.8"
+  }
+}

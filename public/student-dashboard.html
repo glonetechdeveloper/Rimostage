@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Dashboard — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="logo.png">
+</head>
+<body>
+  <header class="navbar">
+    <a href="student-dashboard.html" class="brand" title="Rimostage">
+      <img src="logo.png" alt="Rimostage">
+    </a>
+    <nav class="nav-links">
+      <div id="nav-user">
+        <!-- Rendered by auth.js -->
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div style="margin-bottom: 1.75rem;">
+      <h1 style="font-size: 1.85rem; font-weight: 800; color: var(--navy-dark);">Student Dashboard</h1>
+      <p style="color: var(--text-secondary); font-size: 0.95rem;">Join live classroom stages, manage purchased courses, and view payment receipts.</p>
+    </div>
+
+    <!-- Dashboard Navigation Tabs -->
+    <div class="sidebar-tabs" style="border-bottom: 2px solid var(--border-color); margin-bottom: 2rem; display: flex; gap: 0.5rem;">
+      <button class="tab-btn active" data-target="tab-overview">Overview</button>
+      <button class="tab-btn" data-target="tab-library">My Library</button>
+      <button class="tab-btn" data-target="tab-payments">Payment History</button>
+    </div>
+
+    <!-- TAB 1: OVERVIEW (Upcoming Live Classes, Replays, Enrolled Courses, Catalog) -->
+    <div id="tab-overview" class="student-tab-pane">
+      <!-- Live & Upcoming Sessions for enrolled courses -->
+      <section style="margin-bottom: 2.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+          <h2 style="font-size: 1.35rem; font-weight: 700; color: var(--navy-dark);">Upcoming Live Classes</h2>
+          <span style="font-size: 0.85rem; color: var(--blue-primary); font-weight: 600;">Low-Bandwidth WebRTC</span>
+        </div>
+        <div id="student-sessions-list" class="grid">
+          <!-- Injected via student.js -->
+        </div>
+      </section>
+
+      <!-- Enrolled Replays & Course Videos -->
+      <section style="margin-bottom: 2.5rem;">
+        <div style="margin-bottom: 1rem;">
+          <h2 style="font-size: 1.35rem; font-weight: 700; color: var(--navy-dark);">Recorded Replays & Lessons</h2>
+          <div style="font-size: 0.85rem; color: var(--text-secondary);">Watch past live classes and pre-recorded lessons with low-bandwidth adaptive streaming.</div>
+        </div>
+        <div id="student-replays-list" class="grid">
+          <!-- Injected via student.js -->
+        </div>
+      </section>
+
+      <!-- My Enrolled Courses -->
+      <section style="margin-bottom: 2.5rem;">
+        <div style="margin-bottom: 1rem;">
+          <h2 style="font-size: 1.35rem; font-weight: 700; color: var(--navy-dark);">Enrolled Courses</h2>
+        </div>
+        <div id="enrolled-courses-list" class="grid">
+          <!-- Injected via student.js -->
+        </div>
+      </section>
+
+      <!-- Course Catalog -->
+      <section>
+        <div style="margin-bottom: 1rem;">
+          <h2 style="font-size: 1.35rem; font-weight: 700; color: var(--navy-dark);">Explore More Courses</h2>
+        </div>
+        <div id="catalog-courses-list" class="grid">
+          <!-- Injected via student.js -->
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 2: MY LIBRARY (All Purchased & Enrolled Content with Active Access Grants) -->
+    <div id="tab-library" class="student-tab-pane" style="display: none;">
+      <div style="margin-bottom: 1.5rem;">
+        <h2 style="font-size: 1.35rem; font-weight: 700; color: var(--navy-dark);">My Purchased Content & Grants</h2>
+        <p style="font-size: 0.85rem; color: var(--text-secondary);">All courses, individual live sessions, replays, and video lessons currently active in your account.</p>
+      </div>
+
+      <div id="library-items-list" class="grid">
+        <div style="color: var(--text-muted);">Loading library...</div>
+      </div>
+    </div>
+
+    <!-- TAB 3: PAYMENT HISTORY & RECEIPTS -->
+    <div id="tab-payments" class="student-tab-pane" style="display: none;">
+      <div style="margin-bottom: 1.5rem;">
+        <h2 style="font-size: 1.35rem; font-weight: 700; color: var(--navy-dark);">Payment History & Receipts</h2>
+        <p style="font-size: 0.85rem; color: var(--text-secondary);">Official records of transactions processed via Paystack.</p>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 14px; overflow-x: auto; box-shadow: var(--shadow-sm);">
+        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem;">
+          <thead>
+            <tr style="background: #f8fafc; border-bottom: 1px solid var(--border-color); color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em;">
+              <th style="padding: 1rem 1.25rem;">Date</th>
+              <th style="padding: 1rem 1.25rem;">Item Description</th>
+              <th style="padding: 1rem 1.25rem;">Reference</th>
+              <th style="padding: 1rem 1.25rem;">Amount (NGN)</th>
+              <th style="padding: 1rem 1.25rem;">Status</th>
+              <th style="padding: 1rem 1.25rem; text-align: right;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="payments-history-body">
+            <tr>
+              <td colspan="6" style="padding: 2rem; text-align: center; color: var(--text-muted);">Loading payment records...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Printable Receipt Modal -->
+  <div id="modal-receipt" class="modal-overlay">
+    <div class="modal-content" style="max-width: 480px; text-align: left;">
+      <div class="modal-header" style="border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 1.25rem;">
+        <div>
+          <span class="badge-role badge-student" style="font-size: 0.7rem;">OFFICIAL RECEIPT</span>
+          <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Rimostage Transaction</h3>
+        </div>
+        <button class="modal-close" onclick="window.closeReceiptModal()">&times;</button>
+      </div>
+
+      <div id="receipt-modal-body" style="font-size: 0.875rem; line-height: 1.6;">
+        <!-- Injected via student.js -->
+      </div>
+
+      <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.75rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+        <button class="btn btn-secondary btn-sm" onclick="window.print()">Print Receipt</button>
+        <button class="btn btn-primary btn-sm" onclick="window.closeReceiptModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initStudentDashboard } from './js/student.js';
+    initStudentDashboard();
+  </script>
+</body>
+</html>

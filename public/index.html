@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rimostage — Platform for Live Classes, Dynamic Stages & Courses</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+</head>
+<body>
+  <!-- Floating Capsule Navigation (Not attached to top) -->
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <!-- Brand Logo (Enlarged image only, no text) -->
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage">
+      </a>
+
+      <!-- Desktop Navigation Links -->
+      <nav class="nav-menu-desktop">
+        <a href="#showcase" class="nav-link-item">The Stage</a>
+        <a href="#features" class="nav-link-item">Features</a>
+        <a href="#showcase" class="nav-link-item">Dashboards</a>
+        <a href="#solutions" class="nav-link-item">Low-Bandwidth</a>
+      </nav>
+
+      <!-- Desktop Action CTAs -->
+      <div class="nav-actions">
+        <div id="nav-user" style="display: flex; gap: 0.75rem; align-items: center;">
+          <a href="login.html" class="btn btn-secondary btn-sm hide-mobile">Sign In</a>
+          <a href="login.html?tab=signup" class="btn btn-primary btn-sm">Get Started Free</a>
+        </div>
+
+        <!-- Mobile Hamburger Toggle Button -->
+        <button class="hamburger-btn" id="hamburger-btn" aria-label="Toggle navigation menu">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </header>
+  </div>
+
+  <!-- Slide-Over Sidebar Backdrop Overlay -->
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+  <!-- Slide-Over Mobile Sidebar Drawer -->
+  <aside class="mobile-sidebar" id="mobile-sidebar" aria-label="Mobile Navigation Sidebar">
+    <div class="sidebar-header">
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage" style="height: 48px;">
+      </a>
+      <button class="sidebar-close-btn" id="sidebar-close-btn" aria-label="Close sidebar">&times;</button>
+    </div>
+
+    <nav class="sidebar-nav-links">
+      <a href="#showcase" class="sidebar-nav-item mobile-sidebar-link">
+        <span>The Live Stage</span>
+      </a>
+      <a href="#features" class="sidebar-nav-item mobile-sidebar-link">
+        <span>Low-Bandwidth Engine</span>
+      </a>
+      <a href="#showcase" class="sidebar-nav-item mobile-sidebar-link">
+        <span>Host Studio</span>
+      </a>
+      <a href="#showcase" class="sidebar-nav-item mobile-sidebar-link">
+        <span>Student Space</span>
+      </a>
+      <a href="#showcase" class="sidebar-nav-item mobile-sidebar-link">
+        <span>Mux Replays & Chat</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <a href="login.html" class="btn btn-secondary" style="width: 100%;">Sign In</a>
+      <a href="login.html?tab=signup" class="btn btn-primary" style="width: 100%;">Get Started Free</a>
+      <div style="text-align: center; font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">
+        &copy; 2026 Rimostage. Live classes simplified.
+      </div>
+    </div>
+  </aside>
+
+  <!-- Hero Section with Zoom Multi-Gradient Mesh Blend & Ambient Orbs -->
+  <section class="hero-section">
+    <!-- Zoom Multi-Gradient Mesh Canvas & Glowing Orbs -->
+    <div class="zoom-gradient-mesh"></div>
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+    <div class="ambient-orb orb-4"></div>
+    <div class="hero-grid-bg"></div>
+
+    <div style="max-width: 1200px; margin: 0 auto; position: relative; z-index: 2;">
+      <div class="reveal-on-scroll" style="text-align: center;">
+        <div class="hero-pill-badge">
+          ENGINEERED FOR LOW-BANDWIDTH LIVE LEARNING
+        </div>
+        <h1 class="hero-title">
+          One platform for live classrooms, <span>dynamic stages</span> & replays
+        </h1>
+        <p class="hero-subtitle">
+          Blend camera, screen share, and slide handouts into a single lightweight stream. Teach live, automate class recordings, and deliver high-definition replays to students on any network connection.
+        </p>
+
+        <div class="hero-actions">
+          <a href="login.html?tab=signup&role=host" class="btn btn-primary btn-lg">
+            Start Teaching Free
+          </a>
+          <a href="login.html?tab=signup&role=student" class="btn btn-secondary btn-lg">
+            Join as Student
+          </a>
+        </div>
+      </div>
+
+      <!-- Interactive Feature & Dashboard Showcase with Switcher Tabs -->
+      <div class="product-showcase-container reveal-on-scroll delay-200" id="showcase">
+        <!-- Switcher Tabs -->
+        <div class="feature-tabs-bar">
+          <button class="feature-tab active" data-tab="tab-stage">Live Stage Studio</button>
+          <button class="feature-tab" data-tab="tab-host">Host Studio Dashboard</button>
+          <button class="feature-tab" data-tab="tab-student">Student Learning Space</button>
+          <button class="feature-tab" data-tab="tab-replay">Mux Replays & Synced Chat</button>
+        </div>
+
+        <!-- Window Frame -->
+        <div class="browser-window-frame">
+          <div class="window-header">
+            <div class="window-dots">
+              <span class="dot dot-red"></span>
+              <span class="dot dot-yellow"></span>
+              <span class="dot dot-green"></span>
+            </div>
+            <div class="window-title" id="window-title-text">
+              <span class="badge-rec" style="font-size: 0.65rem; padding: 0.1rem 0.5rem;">LIVE</span>
+              <span>Rimostage Studio — Fullstack Architecture Masterclass</span>
+            </div>
+            <div style="font-size: 0.75rem; color: #64748b; font-family: var(--font-mono);">1280 × 720 • 25 FPS</div>
+          </div>
+
+          <!-- 1. LIVE STAGE STUDIO MOCKUP -->
+          <div class="window-panel active" id="tab-stage">
+            <div style="display: grid; grid-template-columns: 1fr 300px; min-height: 440px; background: #030712;">
+              <!-- Left: Composited Stage Canvas Preview -->
+              <div style="padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; background: radial-gradient(circle at 50% 50%, #0c183a 0%, #030712 100%); position: relative;">
+                <!-- Stage Header Overlay -->
+                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                  <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <span class="badge-role badge-student" style="background: rgba(5, 150, 105, 0.2); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.4);">
+                      ACTIVE STAGE
+                    </span>
+                    <span style="font-size: 0.75rem; color: #94a3b8; background: rgba(255,255,255,0.08); padding: 0.2rem 0.6rem; border-radius: 9999px;">
+                      Dynacast 720p
+                    </span>
+                  </div>
+
+                  <!-- Host PiP Camera Tile -->
+                  <div style="width: 150px; height: 92px; background: #1e293b; border-radius: 12px; border: 2.5px solid var(--blue-primary); box-shadow: 0 10px 25px rgba(0,0,0,0.6); overflow: hidden; position: relative;">
+                    <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #0f2b5c 0%, #1e4287 100%); color: #fff;">
+                      <div style="width: 28px; height: 28px; border-radius: 50%; background: #ffffff; color: #0f2b5c; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.8rem; margin-bottom: 0.25rem;">AL</div>
+                      <div style="font-size: 0.7rem; font-weight: 600;">Ada (Host)</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Composited Slide in Canvas Background -->
+                <div style="text-align: center; padding: 2rem 1rem;">
+                  <div style="font-size: 0.8rem; color: #60a5fa; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 0.6rem;">
+                    Single-Stream Browser Compositor
+                  </div>
+                  <h3 style="font-size: 2rem; font-weight: 800; color: #ffffff; margin-bottom: 0.75rem; letter-spacing: -0.01em;">
+                    Camera + Slides + Live Lower-Third
+                  </h3>
+                  <p style="color: #94a3b8; font-size: 0.95rem; max-width: 480px; margin: 0 auto; line-height: 1.5;">
+                    The host browser merges video, presentation, and notes into 1 video stream, drastically lowering student cellular bandwidth.
+                  </p>
+                </div>
+
+                <!-- Lower Third Overlay Banner -->
+                <div style="background: rgba(10, 21, 51, 0.92); border: 1px solid var(--blue-cobalt); border-left: 4px solid #1e4287; border-radius: 10px; padding: 0.65rem 1.1rem; width: fit-content;">
+                  <div style="color: #ffffff; font-weight: 700; font-size: 0.9rem;">Ada Lovelace — Staff Systems Engineer</div>
+                  <div style="color: #94a3b8; font-size: 0.75rem;">Topic: Scalable WebRTC Architectures & LiveKit Cloud</div>
+                </div>
+              </div>
+
+              <!-- Right: Live Chat & Handouts Panel -->
+              <div style="background: #060e22; border-left: 1px solid rgba(255, 255, 255, 0.08); padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; color: #fff;">
+                <div>
+                  <div style="font-weight: 700; font-size: 0.85rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem; display: flex; justify-content: space-between; align-items: center;">
+                    <span>Live Class Chat</span>
+                    <span style="color: #34d399; font-size: 0.75rem;">34 Online</span>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.85rem;">
+                    <div style="background: rgba(255,255,255,0.05); padding: 0.6rem; border-radius: 8px;">
+                      <div style="color: #60a5fa; font-weight: 700; font-size: 0.75rem;">Chinedu • 10:14 AM</div>
+                      <div style="color: #cbd5e1; font-size: 0.8rem; margin-top: 0.2rem;">Streams super fast on 3G here in Enugu!</div>
+                    </div>
+                    <div style="background: rgba(255,255,255,0.05); padding: 0.6rem; border-radius: 8px;">
+                      <div style="color: #34d399; font-weight: 700; font-size: 0.75rem;">Bolanle • 10:15 AM</div>
+                      <div style="color: #cbd5e1; font-size: 0.8rem; margin-top: 0.2rem;">The lower third overlay looks crisp.</div>
+                    </div>
+                    <div style="background: rgba(15, 43, 92, 0.4); border: 1px solid rgba(30, 66, 135, 0.5); padding: 0.6rem; border-radius: 8px;">
+                      <div style="color: #93c5fd; font-weight: 700; font-size: 0.7rem; text-transform: uppercase;">Handout Pushed</div>
+                      <div style="color: #ffffff; font-weight: 600; font-size: 0.8rem;">Architecture_Cheatsheet.pdf</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="background: rgba(255,255,255,0.08); border-radius: var(--radius-pill); padding: 0.5rem 0.85rem; font-size: 0.75rem; color: #94a3b8;">
+                  Ask a question in live chat...
+                </div>
+              </div>
+            </div>
+
+            <!-- Stage Bottom Controls Bar -->
+            <div style="display: flex; justify-content: center; align-items: center; gap: 2rem; padding: 0.85rem; background: #04091a; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+              <div style="color: #94a3b8; font-size: 0.75rem; font-weight: 600;">Mic On</div>
+              <div style="color: #94a3b8; font-size: 0.75rem; font-weight: 600;">Cam On</div>
+              <div style="color: #60a5fa; font-size: 0.75rem; font-weight: 600;">Screen Shared</div>
+              <div style="color: #ef4444; font-size: 0.75rem; font-weight: 600;">Recording Active</div>
+              <div style="color: #94a3b8; font-size: 0.75rem; font-weight: 600;">Chat</div>
+              <div style="color: #ef4444; font-size: 0.75rem; font-weight: 600;">Leave Room</div>
+            </div>
+          </div>
+
+          <!-- 2. HOST STUDIO DASHBOARD MOCKUP -->
+          <div class="window-panel" id="tab-host" style="background: #f8fafc; padding: 2rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+              <div>
+                <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--navy-dark);">Instructor Studio</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Manage courses, schedule live classrooms, and monitor student replays</div>
+              </div>
+              <div style="display: flex; gap: 0.6rem;">
+                <span class="btn btn-secondary btn-sm">+ Upload Lesson</span>
+                <span class="btn btn-primary btn-sm">+ Schedule Class</span>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
+              <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem; border-left: 4px solid var(--accent-success);">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+                  <strong style="color: var(--navy-dark); font-size: 1rem;">Session 4: System Architecture</strong>
+                  <span class="badge-role badge-student">LIVE NOW</span>
+                </div>
+                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem;">Fullstack Web Engineering • 34 Attendees</div>
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span style="font-size: 0.75rem; color: var(--text-muted);">Recording: Active</span>
+                  <span class="btn btn-primary btn-sm" style="padding: 0.35rem 0.85rem;">Enter Live Room →</span>
+                </div>
+              </div>
+
+              <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem; border-left: 4px solid var(--blue-primary);">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+                  <strong style="color: var(--navy-dark); font-size: 1rem;">Session 5: LiveKit SFU Integration</strong>
+                  <span class="badge-role badge-host">SCHEDULED</span>
+                </div>
+                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem;">Tomorrow at 4:00 PM • 48 Registered</div>
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span style="font-size: 0.75rem; color: var(--text-muted);">Recording: Active</span>
+                  <span class="btn btn-secondary btn-sm" style="padding: 0.35rem 0.85rem;">Edit Session</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. STUDENT LEARNING SPACE MOCKUP -->
+          <div class="window-panel" id="tab-student" style="background: #f8fafc; padding: 2rem;">
+            <div style="margin-bottom: 1.5rem;">
+              <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--navy-dark);">My Learning Space</h3>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">Enrolled courses, upcoming live stages, and class handouts</div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem;">
+              <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
+                <div class="badge-role badge-student" style="margin-bottom: 0.5rem; display: inline-block;">LIVE NOW</div>
+                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Distributed Systems 101</h4>
+                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 1rem;">Instructor: Dr. Amina Bello</div>
+                <span class="btn btn-primary btn-sm" style="width: 100%;">Join Live Class</span>
+              </div>
+
+              <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
+                <div class="badge-role badge-host" style="margin-bottom: 0.5rem; display: inline-block;">ENROLLED</div>
+                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Modern Video WebRTC</h4>
+                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 1rem;">8 Video Lessons • 3 Replays</div>
+                <span class="btn btn-secondary btn-sm" style="width: 100%;">View Course Page</span>
+              </div>
+
+              <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
+                <div class="badge-role badge-host" style="margin-bottom: 0.5rem; display: inline-block;">ENROLLED</div>
+                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Cloud Backend Engineering</h4>
+                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 1rem;">Starts next Monday at 6:00 PM</div>
+                <span class="btn btn-secondary btn-sm" style="width: 100%;">Add to Calendar</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. MUX REPLAY & SYNCED CHAT MOCKUP -->
+          <div class="window-panel" id="tab-replay" style="background: #030712; padding: 1.5rem; min-height: 440px;">
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.25rem;">
+              <!-- Left: Video Player Simulation -->
+              <div style="background: #081126; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); overflow: hidden; display: flex; flex-direction: column;">
+                <div style="flex: 1; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #0e1e47 0%, #030712 100%); color: #fff; min-height: 260px;">
+                  <div style="text-align: center;">
+                    <div style="width: 54px; height: 54px; border-radius: 50%; background: var(--blue-primary); display: flex; align-items: center; justify-content: center; font-size: 1.1rem; font-weight: 700; margin: 0 auto 0.5rem auto; box-shadow: 0 4px 15px rgba(15, 43, 92, 0.4);">PLAY</div>
+                    <div style="font-weight: 700; font-size: 1rem;">Mux Signed Video Playback</div>
+                    <div style="font-size: 0.75rem; color: #94a3b8;">Adaptive HLS Stream • Low Data Consumed</div>
+                  </div>
+                </div>
+                <!-- Player Timeline Bar -->
+                <div style="padding: 0.75rem 1rem; background: #050b1a; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; gap: 1rem; color: #94a3b8; font-size: 0.75rem;">
+                  <span>Play</span>
+                  <div style="flex: 1; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; position: relative;">
+                    <div style="width: 42%; height: 100%; background: var(--blue-primary); border-radius: 2px;"></div>
+                  </div>
+                  <span>14:28 / 45:10</span>
+                  <span>1080p Auto</span>
+                </div>
+              </div>
+
+              <!-- Right: Synced Chat Timeline -->
+              <div style="background: #060e22; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); padding: 1rem; display: flex; flex-direction: column; color: #fff;">
+                <div style="font-weight: 700; font-size: 0.8rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.5rem; color: #60a5fa;">
+                  Synced Live Chat Replay
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; font-size: 0.75rem;">
+                  <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
+                    <span style="color: #94a3b8;">[12:04]</span> <strong style="color: #60a5fa;">Tunde:</strong> Could you zoom in on slide 4?
+                  </div>
+                  <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
+                    <span style="color: #94a3b8;">[13:10]</span> <strong style="color: #34d399;">Ada (Host):</strong> Zoomed in! Notice the event pipeline.
+                  </div>
+                  <div style="background: rgba(15, 43, 92, 0.4); border: 1px solid rgba(30, 66, 135, 0.5); padding: 0.5rem; border-radius: 6px;">
+                    <span style="color: #93c5fd; font-weight: 700;">[14:15] Handout Pushed</span>
+                    <div style="color: #ffffff;">LectureNotes_Part2.pdf</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- High-Impact Solutions & Architectural Capabilities Section -->
+  <section class="solutions-section" id="features">
+    <div style="max-width: 1140px; margin: 0 auto;">
+      <div class="reveal-on-scroll" style="text-align: center;">
+        <div class="section-tag">ARCHITECTURAL RESILIENCE</div>
+        <h2 class="section-heading">Built specifically for low-bandwidth learning environments</h2>
+        <p class="section-desc" style="margin-left: auto; margin-right: auto;">
+          Traditional video tools push multiple uncompressed video streams, crashing mobile connections. Rimostage composites the entire stage client-side, reducing downstream load by up to 65%.
+        </p>
+      </div>
+
+      <!-- Feature Spotlight: Single-Stream Compositing Comparison -->
+      <div class="comparison-card-wrapper reveal-on-scroll delay-100">
+        <!-- Bad / Traditional Column -->
+        <div class="comparison-col bad">
+          <div>
+            <div style="font-size: 0.8rem; font-weight: 700; color: var(--accent-danger); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.5rem;">
+              Traditional Video Conferencing
+            </div>
+            <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">
+              3 Separate Video Streams
+            </h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 1.25rem;">
+              Camera, screen share, and stage graphics arrive as independent video tracks. Multiplied downloads overwhelm cellular networks and drain battery life.
+            </p>
+          </div>
+
+          <div style="background: #f1f5f9; border-radius: 10px; padding: 1.25rem; border-left: 3px solid var(--accent-danger);">
+            <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.35rem;">
+              <span>Total Downstream Bitrate</span>
+              <span style="font-weight: 700; color: var(--accent-danger);">High Consumption</span>
+            </div>
+            <div class="comparison-metric">~3.2+ Mbps</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">
+              High packet loss on 3G/4G • Audio stuttering • Heavy data bills
+            </div>
+          </div>
+        </div>
+
+        <!-- Good / Rimostage Column -->
+        <div class="comparison-col good">
+          <div>
+            <div style="font-size: 0.8rem; font-weight: 700; color: #34d399; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.5rem;">
+              Rimostage Single-Stream Stage
+            </div>
+            <h3 style="font-size: 1.35rem; font-weight: 800; color: #ffffff; margin-bottom: 0.5rem;">
+              1 Direct Browser Composited Stream
+            </h3>
+            <p style="font-size: 0.875rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 1.25rem;">
+              The host's browser composites webcam PiP, slides, and lower-third graphics directly into a single canvas track before sending to LiveKit.
+            </p>
+          </div>
+
+          <div style="background: rgba(15, 43, 92, 0.7); border-radius: 10px; padding: 1.25rem; border-left: 3px solid #34d399;">
+            <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.35rem;">
+              <span>Total Downstream Bitrate</span>
+              <span style="font-weight: 700; color: #34d399;">Up to 65% Less Data</span>
+            </div>
+            <div class="comparison-metric">~850 kbps</div>
+            <div style="font-size: 0.75rem; color: #94a3b8;">
+              Smooth 720p/25fps • Zero audio/video desync • Fluid mobile learning
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Three Architectural Pillars Grid -->
+      <div class="pillars-grid">
+        <div class="pillar-card reveal-on-scroll delay-100">
+          <div>
+            <div class="pillar-number">CAPABILITY 01</div>
+            <h3 class="pillar-title">Network-Aware WebRTC</h3>
+            <p class="pillar-text">
+              LiveKit dynacast and simulcast continuously adapt bitrate. If a student encounters cellular congestion, 1-click Audio-Only Mode preserves class audio without dropping connection.
+            </p>
+          </div>
+          <span class="pillar-spec-badge">Adaptive Simulcast • Sub-200ms Latency</span>
+        </div>
+
+        <div class="pillar-card reveal-on-scroll delay-200">
+          <div>
+            <div class="pillar-number">CAPABILITY 02</div>
+            <h3 class="pillar-title">Automated Replay Pipeline</h3>
+            <p class="pillar-text">
+              LiveKit Egress captures the composited stage stream in real-time. On session completion, webhooks immediately transfer the recording to Mux for signed HLS delivery and chat archival.
+            </p>
+          </div>
+          <span class="pillar-spec-badge">Server-Side Egress • Signed Mux Tokens</span>
+        </div>
+
+        <div class="pillar-card reveal-on-scroll delay-300">
+          <div>
+            <div class="pillar-number">CAPABILITY 03</div>
+            <h3 class="pillar-title">Live Handouts & Overlays</h3>
+            <p class="pillar-text">
+              Instructors push PDF cheatsheets, code snippets, and active speaker banners straight onto the live stage canvas. Students view annotations without downloading third-party plugins.
+            </p>
+          </div>
+          <span class="pillar-spec-badge">Dynamic Canvas Push • Synced Transcripts</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Deep Dark Blue CTA Banner -->
+  <section class="cta-dark-blue-section" id="solutions">
+    <div style="max-width: 800px; margin: 0 auto; position: relative; z-index: 2;" class="reveal-on-scroll">
+      <h2 class="cta-title">Ready to transform your live classes?</h2>
+      <p class="cta-subtitle">
+        Join instructors and learners using Rimostage for resilient, interactive live classrooms and high-definition replays.
+      </p>
+      <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+        <a href="login.html?tab=signup&role=host" class="btn btn-primary btn-lg" style="background: #ffffff; color: var(--navy-dark);">
+          Start Teaching Free
+        </a>
+        <a href="login.html?tab=signup&role=student" class="btn btn-secondary btn-lg" style="background: rgba(255,255,255,0.1); color: #ffffff; border-color: rgba(255,255,255,0.3);">
+          Explore Live Courses
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Clean SaaS Footer (Without Reviews or History) -->
+  <footer class="saas-footer">
+    <div class="footer-grid">
+      <div>
+        <a href="index.html" class="brand" style="margin-bottom: 1.25rem; display: inline-block;">
+          <img src="logo.png" alt="Rimostage">
+        </a>
+        <p style="color: var(--text-secondary); line-height: 1.6; max-width: 320px;">
+          The interactive live learning and stage compositing platform. Engineered for low-bandwidth mobile networks and automated replays.
+        </p>
+      </div>
+
+      <div>
+        <div class="footer-title">Products</div>
+        <ul class="footer-links">
+          <li><a href="#showcase">The Live Stage</a></li>
+          <li><a href="login.html?tab=signup&role=host">Host Studio</a></li>
+          <li><a href="login.html?tab=signup&role=student">Student Space</a></li>
+          <li><a href="#features">On-Demand Replays</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="footer-title">Solutions</div>
+        <ul class="footer-links">
+          <li><a href="#features">Low-Bandwidth Engine</a></li>
+          <li><a href="login.html?tab=signup">Live Classroom Stages</a></li>
+          <li><a href="login.html?tab=signup">Pre-recorded Lessons</a></li>
+          <li><a href="login.html?tab=signup">Live Stage Overlays</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="footer-title">Platform</div>
+        <ul class="footer-links">
+          <li><a href="login.html">Sign In</a></li>
+          <li><a href="login.html?tab=signup">Create Free Account</a></li>
+          <li><a href="login.html?tab=signup&role=host">Host Live Classes</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <div>&copy; 2026 Rimostage. All rights reserved.</div>
+      <div style="display: flex; gap: 1.5rem;">
+        <a href="#" style="color: var(--text-muted);">Privacy Policy</a>
+        <a href="#" style="color: var(--text-muted);">Terms of Service</a>
+        <a href="#" style="color: var(--text-muted);">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    import { redirectIfAuthenticated } from './js/auth.js';
+    redirectIfAuthenticated();
+
+    // 1. Mobile Slide-Over Sidebar Drawer
+    const hamburgerBtn = document.getElementById('hamburger-btn');
+    const mobileSidebar = document.getElementById('mobile-sidebar');
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+    const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
+
+    function openSidebar() {
+      hamburgerBtn?.classList.add('active');
+      mobileSidebar?.classList.add('active');
+      sidebarBackdrop?.classList.add('active');
+      document.documentElement.style.overflow = 'hidden';
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeSidebar() {
+      hamburgerBtn?.classList.remove('active');
+      mobileSidebar?.classList.remove('active');
+      sidebarBackdrop?.classList.remove('active');
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+    }
+
+    hamburgerBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (mobileSidebar?.classList.contains('active')) {
+        closeSidebar();
+      } else {
+        openSidebar();
+      }
+    });
+
+    sidebarCloseBtn?.addEventListener('click', closeSidebar);
+    sidebarBackdrop?.addEventListener('click', closeSidebar);
+
+    // Close sidebar when clicking any link inside it
+    document.querySelectorAll('.mobile-sidebar-link').forEach(link => {
+      link.addEventListener('click', closeSidebar);
+    });
+
+    // Close on Escape key press
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && mobileSidebar?.classList.contains('active')) {
+        closeSidebar();
+      }
+    });
+
+    // 2. Interactive Product Showcase Switcher Tabs
+    const tabs = document.querySelectorAll('.feature-tab');
+    const panels = document.querySelectorAll('.window-panel');
+    const titleText = document.getElementById('window-title-text');
+
+    const titles = {
+      'tab-stage': 'LIVE — Rimostage Studio: Fullstack Masterclass',
+      'tab-host': 'Host Studio — Course Management & Replay Controls',
+      'tab-student': 'Student Learning Space — Upcoming Classes & Enrolled Courses',
+      'tab-replay': 'Mux Adaptive Replay Player — Synced Live Chat & Handouts'
+    };
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => t.classList.remove('active'));
+        panels.forEach(p => p.classList.remove('active'));
+
+        tab.classList.add('active');
+        const targetId = tab.getAttribute('data-tab');
+        document.getElementById(targetId)?.classList.add('active');
+
+        if (titleText && titles[targetId]) {
+          titleText.innerHTML = titles[targetId];
+        }
+      });
+    });
+
+    // 3. Scroll Reveal Animation via IntersectionObserver
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+        }
+      });
+    }, {
+      threshold: 0.15,
+      rootMargin: '0px 0px -40px 0px'
+    });
+
+    document.querySelectorAll('.reveal-on-scroll').forEach(el => observer.observe(el));
+  </script>
+</body>
+</html>

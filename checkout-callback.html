@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Payment Verification — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+</head>
+<body style="background: var(--bg-surface); min-height: 100vh; display: flex; flex-direction: column;">
+  <!-- Capsule Top Bar with Logo Only -->
+  <header style="padding: 1.5rem; display: flex; justify-content: center; align-items: center; border-bottom: 1px solid var(--border-color); background: #ffffff;">
+    <a href="index.html" class="brand" title="Rimostage">
+      <img src="logo.png" alt="Rimostage" style="height: 44px; width: auto;">
+    </a>
+  </header>
+
+  <!-- Main Callback Container -->
+  <main style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 2rem 1.5rem;">
+    <div style="max-width: 520px; width: 100%; background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 2.25rem; box-shadow: var(--shadow-md); text-align: center;">
+
+      <!-- 1. Loading State -->
+      <div id="state-loading">
+        <div class="spinner" style="margin: 0 auto 1.5rem auto;"></div>
+        <h2 style="font-size: 1.35rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">
+          Verifying Payment with Paystack
+        </h2>
+        <p style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.5;">
+          Please wait while we confirm your transaction and grant active access permissions...
+        </p>
+      </div>
+
+      <!-- 2. Paystack Sandbox Test Simulator (Mock Mode Only) -->
+      <div id="state-mock-simulator" style="display: none;">
+        <div class="badge-role badge-host" style="margin-bottom: 0.75rem; display: inline-block;">
+          PAYSTACK SANDBOX TEST MODE
+        </div>
+        <h2 style="font-size: 1.35rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">
+          Simulate Payment Outcome
+        </h2>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1.75rem; line-height: 1.5;">
+          You are testing the checkout flow in Paystack test mode. Choose a simulated transaction result:
+        </p>
+
+        <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <button id="btn-simulate-success" class="btn btn-primary" style="width: 100%; padding: 0.75rem;">
+            Simulate Successful Payment (Card 4084...)
+          </button>
+          <button id="btn-simulate-fail" class="btn btn-secondary" style="width: 100%; padding: 0.75rem; color: var(--accent-danger);">
+            Simulate Declined Payment
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Success State (Verified Payment Receipt) -->
+      <div id="state-success" style="display: none;">
+        <div style="width: 56px; height: 56px; border-radius: 50%; background: rgba(16, 185, 129, 0.15); color: var(--accent-success); display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem auto;">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </div>
+        <span class="badge-role badge-student" style="margin-bottom: 0.5rem; display: inline-block;">
+          PAYMENT VERIFIED
+        </span>
+        <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">
+          Access Granted!
+        </h2>
+        <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1.5rem;">
+          Your payment was successfully processed by Paystack. Full access has been activated for your account.
+        </p>
+
+        <!-- Transaction Details Receipt Box -->
+        <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: 12px; padding: 1.25rem; text-align: left; margin-bottom: 1.75rem; font-size: 0.85rem;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+            <span style="color: var(--text-muted);">Item</span>
+            <strong id="receipt-item-title" style="color: var(--navy-dark); text-align: right;">Course Access</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+            <span style="color: var(--text-muted);">Amount Paid</span>
+            <strong id="receipt-amount" style="color: var(--blue-primary); font-size: 1rem;">₦0</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+            <span style="color: var(--text-muted);">Reference</span>
+            <span id="receipt-ref" style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-secondary);"></span>
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span style="color: var(--text-muted);">Date & Time</span>
+            <span id="receipt-date" style="color: var(--text-secondary);"></span>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <a id="btn-open-content" href="student-dashboard.html" class="btn btn-primary btn-lg" style="width: 100%;">
+            Open Content Now
+          </a>
+          <a href="student-dashboard.html" class="btn btn-secondary" style="width: 100%;">
+            Go to Student Dashboard
+          </a>
+        </div>
+      </div>
+
+      <!-- 4. Failure State -->
+      <div id="state-failure" style="display: none;">
+        <div style="width: 56px; height: 56px; border-radius: 50%; background: rgba(239, 68, 68, 0.15); color: var(--accent-danger); display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem auto;">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </div>
+        <span class="badge-role" style="background: rgba(239, 68, 68, 0.15); color: var(--accent-danger); border: 1px solid rgba(239, 68, 68, 0.3); margin-bottom: 0.5rem; display: inline-block;">
+          PAYMENT FAILED
+        </span>
+        <h2 style="font-size: 1.4rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">
+          Transaction Incomplete
+        </h2>
+        <p id="failure-reason" style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1.75rem; line-height: 1.5;">
+          The transaction could not be completed. No funds were debited, and access was not granted.
+        </p>
+
+        <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <button onclick="window.history.back()" class="btn btn-primary" style="width: 100%;">
+            Try Again
+          </button>
+          <a href="student-dashboard.html" class="btn btn-secondary" style="width: 100%;">
+            Return to Dashboard
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <footer style="padding: 1.5rem; text-align: center; font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); background: #ffffff;">
+    &copy; 2026 Rimostage. All payments are securely processed and verified with Paystack.
+  </footer>
+
+  <script type="module">
+    import { getSupabase } from './js/supabase.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get('reference') || params.get('trxref');
+    const isMock = params.get('mock') === 'true';
+
+    const stateLoading = document.getElementById('state-loading');
+    const stateMock = document.getElementById('state-mock-simulator');
+    const stateSuccess = document.getElementById('state-success');
+    const stateFailure = document.getElementById('state-failure');
+
+    if (!reference) {
+      showFailure('Missing payment reference parameter. Please return to the course page.');
+    } else if (isMock) {
+      // Show interactive test simulator for test environment
+      stateLoading.style.display = 'none';
+      stateMock.style.display = 'block';
+
+      document.getElementById('btn-simulate-success')?.addEventListener('click', () => {
+        stateMock.style.display = 'none';
+        stateLoading.style.display = 'block';
+        verifyTransaction(reference, true);
+      });
+
+      document.getElementById('btn-simulate-fail')?.addEventListener('click', () => {
+        stateMock.style.display = 'none';
+        showFailure('Payment simulation: The card was declined by the issuing bank.');
+      });
+    } else {
+      verifyTransaction(reference, false);
+    }
+
+    async function verifyTransaction(ref, mockFlag) {
+      try {
+        const res = await fetch(`/api/payments/verify/${encodeURIComponent(ref)}${mockFlag ? '?mock=true' : ''}`);
+        const result = await res.json();
+
+        if (res.ok && result.status === 'success') {
+          showSuccess(result);
+        } else {
+          showFailure(result.error || 'Payment verification failed');
+        }
+      } catch (err) {
+        showFailure(err.message || 'Unable to connect to verification server');
+      }
+    }
+
+    function showSuccess(result) {
+      stateLoading.style.display = 'none';
+      stateFailure.style.display = 'none';
+      stateSuccess.style.display = 'block';
+
+      const payment = result.payment || {};
+      const meta = payment.metadata || {};
+
+      document.getElementById('receipt-item-title').textContent = meta.itemTitle || payment.item_type || 'Content Access';
+      document.getElementById('receipt-amount').textContent = '₦' + (payment.amount || '0');
+      document.getElementById('receipt-ref').textContent = result.reference || payment.reference || '';
+      document.getElementById('receipt-date').textContent = new Date(payment.paid_at || Date.now()).toLocaleString();
+
+      const btnOpen = document.getElementById('btn-open-content');
+      if (payment.item_type === 'course') {
+        btnOpen.href = `/course.html?id=${payment.item_id}`;
+      } else if (payment.item_type === 'session') {
+        btnOpen.href = `/room.html?sessionId=${payment.item_id}`;
+      } else if (payment.item_type === 'recording') {
+        btnOpen.href = `/replay.html?recordingId=${payment.item_id}`;
+      } else if (payment.item_type === 'course_video') {
+        btnOpen.href = `/replay.html?videoId=${payment.item_id}`;
+      }
+    }
+
+    function showFailure(reason) {
+      stateLoading.style.display = 'none';
+      stateSuccess.style.display = 'none';
+      stateMock.style.display = 'none';
+      stateFailure.style.display = 'block';
+      document.getElementById('failure-reason').textContent = reason;
+    }
+  </script>
+</body>
+</html>

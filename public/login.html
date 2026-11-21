@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In / Sign Up — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="logo.png">
+  <style>
+    .auth-card {
+      max-width: 440px;
+      margin: 3rem auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 2rem;
+      box-shadow: var(--shadow-lg);
+    }
+    .auth-tabs {
+      display: flex;
+      margin-bottom: 1.5rem;
+      background: var(--bg-input);
+      border-radius: var(--radius-md);
+      padding: 0.25rem;
+    }
+    .auth-tab {
+      flex: 1;
+      padding: 0.5rem;
+      text-align: center;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: var(--text-secondary);
+      transition: all 0.15s ease;
+    }
+    .auth-tab.active {
+      background: var(--accent-primary);
+      color: #fff;
+    }
+    .role-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .role-box {
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 0.75rem;
+      text-align: center;
+      cursor: pointer;
+      background: var(--bg-input);
+      transition: all 0.15s ease;
+    }
+    .role-box.selected {
+      border-color: var(--accent-secondary);
+      background: rgba(6, 182, 212, 0.1);
+    }
+    .role-box input[type="radio"] {
+      display: none;
+    }
+    .role-box .role-title {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--text-primary);
+    }
+    .role-box .role-desc {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 0.2rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <a href="index.html" class="brand" title="Rimostage">
+      <img src="logo.png" alt="Rimostage">
+    </a>
+  </header>
+
+  <div class="container">
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button id="tab-login-btn" class="auth-tab active" type="button">Sign In</button>
+        <button id="tab-signup-btn" class="auth-tab" type="button">Create Account</button>
+      </div>
+
+      <div id="auth-alert" class="alert alert-error" style="display: none;"></div>
+
+      <!-- Sign In Form -->
+      <form id="login-form">
+        <div class="form-group">
+          <label class="form-label" for="login-email">Email Address</label>
+          <input type="email" id="login-email" class="form-control" required placeholder="you@example.com">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="login-password">Password</label>
+          <input type="password" id="login-password" class="form-control" required placeholder="••••••••">
+        </div>
+        <button type="submit" id="login-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
+          Sign In
+        </button>
+      </form>
+
+      <!-- Sign Up Form -->
+      <form id="signup-form" style="display: none;">
+        <div class="form-group">
+          <label class="form-label">I want to join as a:</label>
+          <div class="role-options">
+            <label class="role-box" id="role-box-student">
+              <input type="radio" name="signup-role" value="student" checked>
+              <div class="role-title">Student</div>
+              <div class="role-desc">Learn & join classes</div>
+            </label>
+            <label class="role-box" id="role-box-host">
+              <input type="radio" name="signup-role" value="host">
+              <div class="role-title">Host / Teacher</div>
+              <div class="role-desc">Teach & create stages</div>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="signup-name">Full Name</label>
+          <input type="text" id="signup-name" class="form-control" required placeholder="Ada Lovelace">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="signup-email">Email Address</label>
+          <input type="email" id="signup-email" class="form-control" required placeholder="you@example.com">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="signup-password">Password</label>
+          <input type="password" id="signup-password" class="form-control" required minlength="6" placeholder="Min. 6 characters">
+        </div>
+
+        <button type="submit" id="signup-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
+          Create Rimostage Account
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { signIn, signUp, redirectIfAuthenticated } from './js/auth.js';
+
+    // If already logged in, redirect right away
+    redirectIfAuthenticated();
+
+    const tabLoginBtn = document.getElementById('tab-login-btn');
+    const tabSignupBtn = document.getElementById('tab-signup-btn');
+    const loginForm = document.getElementById('login-form');
+    const signupForm = document.getElementById('signup-form');
+    const authAlert = document.getElementById('auth-alert');
+
+    const roleStudentBox = document.getElementById('role-box-student');
+    const roleHostBox = document.getElementById('role-box-host');
+
+    function showError(msg) {
+      authAlert.textContent = msg;
+      authAlert.style.display = 'block';
+    }
+    function hideError() {
+      authAlert.style.display = 'none';
+    }
+
+    function setTab(tab) {
+      hideError();
+      if (tab === 'signup') {
+        tabSignupBtn.classList.add('active');
+        tabLoginBtn.classList.remove('active');
+        signupForm.style.display = 'block';
+        loginForm.style.display = 'none';
+      } else {
+        tabLoginBtn.classList.add('active');
+        tabSignupBtn.classList.remove('active');
+        loginForm.style.display = 'block';
+        signupForm.style.display = 'none';
+      }
+    }
+
+    tabLoginBtn.addEventListener('click', () => setTab('login'));
+    tabSignupBtn.addEventListener('click', () => setTab('signup'));
+
+    // Role radio selection styling
+    function updateRoleBoxes() {
+      const selected = document.querySelector('input[name="signup-role"]:checked').value;
+      if (selected === 'host') {
+        roleHostBox.classList.add('selected');
+        roleStudentBox.classList.remove('selected');
+      } else {
+        roleStudentBox.classList.add('selected');
+        roleHostBox.classList.remove('selected');
+      }
+    }
+
+    roleStudentBox.addEventListener('click', () => {
+      document.querySelector('input[name="signup-role"][value="student"]').checked = true;
+      updateRoleBoxes();
+    });
+    roleHostBox.addEventListener('click', () => {
+      document.querySelector('input[name="signup-role"][value="host"]').checked = true;
+      updateRoleBoxes();
+    });
+
+    // Handle query params e.g. ?tab=signup&role=host
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'signup') {
+      setTab('signup');
+    }
+    if (params.get('role') === 'host') {
+      document.querySelector('input[name="signup-role"][value="host"]').checked = true;
+    }
+    updateRoleBoxes();
+
+    // Sign In handler
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideError();
+      const btn = document.getElementById('login-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+
+      try {
+        await signIn({ email, password });
+        await redirectIfAuthenticated();
+      } catch (err) {
+        showError(err.message || 'Invalid email or password');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    });
+
+    // Sign Up handler
+    signupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideError();
+      const btn = document.getElementById('signup-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Creating account...';
+
+      const name = document.getElementById('signup-name').value.trim();
+      const email = document.getElementById('signup-email').value.trim();
+      const password = document.getElementById('signup-password').value;
+      const role = document.querySelector('input[name="signup-role"]:checked').value;
+
+      try {
+        await signUp({ email, password, full_name: name, role });
+        // Attempt sign in immediately if signup succeeded without email confirmation required
+        try {
+          await signIn({ email, password });
+          await redirectIfAuthenticated();
+        } catch {
+          alert('Account created! Please check your email for confirmation or sign in.');
+          setTab('login');
+        }
+      } catch (err) {
+        showError(err.message || 'Failed to create account');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create Rimostage Account';
+      }
+    });
+  </script>
+</body>
+</html>

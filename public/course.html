@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Course Details — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="logo.png">
+</head>
+<body>
+  <header class="navbar">
+    <a href="index.html" class="brand" title="Rimostage">
+      <img src="logo.png" alt="Rimostage">
+    </a>
+    <nav class="nav-links">
+      <div id="nav-user">
+        <!-- Rendered by auth.js -->
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="course-header">
+      <div style="color: var(--text-muted);">Loading course details...</div>
+    </div>
+
+    <!-- Host actions bar -->
+    <div id="host-actions" style="display: none; gap: 0.75rem; margin-bottom: 2rem;">
+      <button class="btn btn-secondary btn-sm" onclick="window.openNoteModal()">+ Add Note</button>
+      <button class="btn btn-secondary btn-sm" onclick="window.openResourceModal()">+ Add Resource / Link</button>
+    </div>
+
+    <!-- Main 2-column grid: Sessions & Notes/Resources -->
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem;">
+      <!-- Left: Scheduled Sessions & Video Lessons -->
+      <section>
+        <div style="margin-bottom: 2rem;">
+          <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem;">Course Live Sessions</h2>
+          <div id="sessions-container">
+            <div style="color: var(--text-muted);">Loading sessions...</div>
+          </div>
+        </div>
+
+        <div>
+          <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem;">Course Video Lessons & Replays</h2>
+          <div id="videos-container">
+            <div style="color: var(--text-muted);">Loading video lessons...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Notes & Resources -->
+      <section>
+        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.25rem; margin-bottom: 1.5rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.75rem;">Notes & Key Points</h3>
+          <div id="notes-container">
+            <div style="color: var(--text-muted); font-size: 0.85rem;">Loading notes...</div>
+          </div>
+        </div>
+
+        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.25rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.75rem;">Handouts & Links</h3>
+          <div id="resources-container">
+            <div style="color: var(--text-muted); font-size: 0.85rem;">Loading resources...</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Add Note Modal -->
+  <div id="modal-add-note" class="modal-overlay">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 style="font-weight: 700;">Add Course Note</h3>
+        <button class="modal-close" onclick="window.closeNoteModal()">&times;</button>
+      </div>
+      <form id="form-add-note">
+        <div class="form-group">
+          <label class="form-label" for="note-title">Title</label>
+          <input type="text" id="note-title" class="form-control" placeholder="e.g. Week 1 Summary" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="note-content">Note Content</label>
+          <textarea id="note-content" class="form-control" rows="4" placeholder="Write or paste note content..." required></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+          <button type="button" class="btn btn-secondary" onclick="window.closeNoteModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Note</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Resource Modal -->
+  <div id="modal-add-resource" class="modal-overlay">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 style="font-weight: 700;">Add Resource Link</h3>
+        <button class="modal-close" onclick="window.closeResourceModal()">&times;</button>
+      </div>
+      <form id="form-add-resource">
+        <div class="form-group">
+          <label class="form-label" for="res-title">Resource Name</label>
+          <input type="text" id="res-title" class="form-control" placeholder="e.g. Lecture Slides PDF" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="res-url">URL</label>
+          <input type="url" id="res-url" class="form-control" placeholder="https://..." required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="res-type">Type</label>
+          <select id="res-type" class="form-control">
+            <option value="link">Website Link</option>
+            <option value="pdf">PDF Document</option>
+            <option value="image">Image / Diagram</option>
+            <option value="doc">Document</option>
+          </select>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+          <button type="button" class="btn btn-secondary" onclick="window.closeResourceModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Resource</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initCoursePage } from './js/courses.js';
+    initCoursePage();
+  </script>
+</body>
+</html>
