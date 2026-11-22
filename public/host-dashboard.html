@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Instructor Studio — Rimostage</title>
+  <title>Dashboard — Rimostage</title>
   <link rel="stylesheet" href="css/styles.css">
-  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="icon" type="image/png" href="/r.png">
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
@@ -18,8 +18,7 @@
       <div class="dashboard-sidebar-header">
         <a href="index.html" class="dashboard-brand" title="Rimostage Home">
           <img src="logo.png" alt="Rimostage" class="brand-logo-full">
-          <div class="brand-logo-short">R</div>
-          <span class="dashboard-brand-name">Rimostage</span>
+          <img src="r.png" alt="R" class="brand-logo-short">
         </a>
         <button class="sidebar-desktop-collapse-btn" id="desktop-sidebar-collapse-btn" title="Toggle Sidebar">
           <svg class="icon-collapse-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -28,25 +27,49 @@
         </button>
       </div>
 
+      <!-- Role / Workspace Switcher: Learner <-> Host -->
+      <div class="sidebar-role-toggle-container">
+        <div class="role-segmented-control">
+          <button type="button" class="role-segment-btn active" id="btn-role-learner" data-role-mode="learner" title="Switch to Learner Workspace">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>
+            <span class="role-btn-text">Learner</span>
+          </button>
+          <button type="button" class="role-segment-btn" id="btn-role-host" data-role-mode="host" title="Switch to Instructor / Host Workspace">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+            <span class="role-btn-text">Host / Studio</span>
+          </button>
+        </div>
+      </div>
+
       <nav class="dashboard-sidebar-nav">
-        <div class="sidebar-section-title">Teaching Studio</div>
-
-        <button class="sidebar-nav-button active" data-view="studio" title="Teaching Studio">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <polygon points="23 7 16 12 23 17 23 7"></polygon>
-            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-          </svg>
-          <span class="sidebar-item-label">Host Studio</span>
-        </button>
-
-        <button class="sidebar-nav-button" data-view="overview" title="Overview">
+        <div class="sidebar-section-title learner-only-nav-item">Learning</div>
+        <div class="sidebar-section-title host-only-nav-item">Teaching Studio</div>
+        
+        <button class="sidebar-nav-button active" data-view="overview" title="Overview">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
             <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
             <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
             <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
           </svg>
-          <span class="sidebar-item-label">Overview & Stats</span>
+          <span class="sidebar-item-label">Home / Overview</span>
+        </button>
+
+        <button class="sidebar-nav-button host-only-nav-item" data-view="studio" title="Teaching Studio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <polygon points="23 7 16 12 23 17 23 7"></polygon>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <span class="sidebar-item-label">Host Studio</span>
+          <span class="badge-role badge-student sidebar-tag" style="margin-left: auto; font-size: 0.65rem;">TEACH</span>
+        </button>
+
+        <button class="sidebar-nav-button learner-only-nav-item" data-view="browse" title="Browse & Search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span class="sidebar-item-label">Browse & Search</span>
         </button>
 
         <button class="sidebar-nav-button" data-view="cohorts" title="Cohorts & Circles">
@@ -57,20 +80,26 @@
             <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
           </svg>
           <span class="sidebar-item-label">Cohorts & Circles</span>
-          <span class="badge-role badge-host sidebar-tag" style="margin-left: auto; font-size: 0.65rem;">NEW</span>
+          <span class="badge-role badge-student sidebar-tag" style="margin-left: auto; font-size: 0.65rem;">NEW</span>
         </button>
 
-        <button class="sidebar-nav-button" data-view="browse" title="Browse Meets & Courses">
+        <button class="sidebar-nav-button" data-view="library" title="My Learning">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
           </svg>
-          <span class="sidebar-item-label">Browse All Meets</span>
+          <span class="sidebar-item-label">My Learning</span>
         </button>
 
-        <div class="sidebar-section-title">Manage & Promote</div>
+        <button class="sidebar-nav-button learner-only-nav-item" data-view="private-meet" title="Join with Passkey">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span class="sidebar-item-label">Join Private Meet</span>
+        </button>
 
-        <button class="sidebar-nav-button" data-view="promo" title="Promo Codes">
+        <button class="sidebar-nav-button host-only-nav-item" data-view="promo" title="Promo Codes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <line x1="19" y1="5" x2="5" y2="19"></line>
             <circle cx="6.5" cy="6.5" r="2.5"></circle>
@@ -79,30 +108,14 @@
           <span class="sidebar-item-label">Promo Codes</span>
         </button>
 
-        <button class="sidebar-nav-button" data-view="private-meet" title="Join Private Meet">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
-          <span class="sidebar-item-label">Join with Passkey</span>
-        </button>
+        <div class="sidebar-section-title">Account</div>
 
-        <button class="sidebar-nav-button" data-view="library" title="My Learning">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-          </svg>
-          <span class="sidebar-item-label">Learning Library</span>
-        </button>
-
-        <div class="sidebar-section-title">Account & Revenue</div>
-
-        <button class="sidebar-nav-button" data-view="billing" title="Earnings & Billing">
+        <button class="sidebar-nav-button" data-view="billing" title="Billing & Receipts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <rect x="2" y="4" width="20" height="16" rx="2"></rect>
             <line x1="2" y1="10" x2="22" y2="10"></line>
           </svg>
-          <span class="sidebar-item-label">Earnings & Billing</span>
+          <span class="sidebar-item-label">Billing & History</span>
         </button>
 
         <button class="sidebar-nav-button" data-view="settings" title="Settings">
@@ -113,11 +126,11 @@
           <span class="sidebar-item-label">Account & Settings</span>
         </button>
 
-        <!-- Start Stage Shortcut -->
-        <div class="sidebar-quick-host-box">
+        <!-- Quick Host Callout for Learners -->
+        <div class="sidebar-quick-host-box host-only-nav-item">
           <div style="font-size: 0.82rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Broadcast Stage</div>
           <div style="font-size: 0.72rem; color: var(--text-secondary); margin-bottom: 0.6rem;">Schedule live class or instant meet.</div>
-          <button class="btn btn-primary btn-sm" style="width: 100%; font-size: 0.75rem; padding: 0.35rem 0.6rem;" onclick="window.openScheduleModal()">+ New Live Meet</button>
+          <button class="btn btn-primary btn-sm" style="width: 100%; font-size: 0.75rem; padding: 0.35rem 0.6rem;" onclick="window.openScheduleModal()">+ Start Meeting</button>
         </div>
       </nav>
 
@@ -125,11 +138,11 @@
       <div class="dashboard-sidebar-footer">
         <div style="display: flex; align-items: center; gap: 0.65rem; overflow: hidden;">
           <div id="sidebar-user-avatar" style="width: 36px; height: 36px; border-radius: 50%; background: var(--blue-soft); color: var(--blue-primary); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex-shrink: 0;">
-            H
+            U
           </div>
           <div class="sidebar-user-info" style="overflow: hidden;">
-            <div id="sidebar-user-name" style="font-size: 0.85rem; font-weight: 700; color: var(--navy-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Instructor</div>
-            <div id="sidebar-user-role" style="font-size: 0.72rem; color: var(--text-muted);">Instructor</div>
+            <div id="sidebar-user-name" style="font-size: 0.85rem; font-weight: 700; color: var(--navy-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">User</div>
+            <div id="sidebar-user-role" style="font-size: 0.72rem; color: var(--text-muted);">Learner</div>
           </div>
         </div>
         <button id="sidebar-logout-btn" class="sidebar-logout-btn" title="Sign out">
@@ -138,12 +151,12 @@
             <polyline points="16 17 21 12 16 7"></polyline>
             <line x1="21" y1="12" x2="9" y2="12"></line>
           </svg>
-          <span class="logout-text">Log Out</span>
+          <span class="logout-text">Sign Out</span>
         </button>
       </div>
     </aside>
 
-    <!-- 2. Main Content Area -->
+    <!-- 2. Main Dashboard Area -->
     <main class="dashboard-main-area">
       <!-- Topbar with Hamburger, Search, Quick Actions -->
       <header class="dashboard-topbar">
@@ -167,8 +180,8 @@
         </div>
 
         <div class="topbar-right">
-          <button class="topbar-chip-btn hide-mobile-topbar" onclick="window.openScheduleModal()" title="Schedule Meet">
-            + Schedule Meet
+          <button class="topbar-chip-btn hide-mobile-topbar" onclick="window.openScheduleModal()" title="Start Instant Meet">
+            + New Meet
           </button>
         </div>
       </header>
@@ -176,38 +189,69 @@
       <!-- 3. Dashboard View Panels -->
       <div class="dashboard-view-content">
 
-        <!-- VIEW 1: HOST STUDIO (DEFAULT FOR HOST) -->
-        <div id="view-studio" class="dashboard-view-panel active">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.75rem; flex-wrap: wrap; gap: 1rem;">
-            <div>
-              <span class="badge-role badge-host" style="font-size: 0.7rem; text-transform: uppercase;">INSTRUCTOR STUDIO</span>
-              <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Live Broadcasts & Courses</h2>
-              <p style="font-size: 0.88rem; color: var(--text-secondary);">Manage live classroom sessions, composite stage feeds, and configure passkey-protected meetings.</p>
-            </div>
-            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-              <button class="btn btn-secondary" onclick="window.openCreateCourseModal()">+ New Course</button>
-              <button class="btn btn-primary" onclick="window.openScheduleModal()">+ Schedule Live Meet</button>
-            </div>
-          </div>
-
-          <!-- Hosted Sessions Grid -->
-          <div style="margin-bottom: 2.5rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-              <h3 style="font-size: 1.2rem; font-weight: 700; color: var(--navy-dark);">Scheduled & Active Live Stages</h3>
-              <span style="font-size: 0.8rem; color: var(--text-muted);">Enter room to broadcast</span>
-            </div>
-            <div id="studio-sessions-list" class="grid">
-              <!-- Injected via dashboard-app.js -->
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 2: OVERVIEW & STATS -->
-        <div id="view-overview" class="dashboard-view-panel">
+        <!-- VIEW 1: OVERVIEW -->
+        <div id="view-overview" class="dashboard-view-panel active">
           <div id="overview-next-meet-banner"></div>
 
-          <!-- Stat Widgets -->
-          <div class="stat-widget-grid">
+          <!-- Learner Quick Stat Cards (NO balance or earnings) -->
+          <div class="stat-widget-grid learner-only-element">
+            <div class="stat-widget-card">
+              <div>
+                <div class="stat-widget-label">Enrolled Courses</div>
+                <div id="stat-enrolled-count" class="stat-widget-number">0</div>
+              </div>
+              <div class="stat-widget-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                </svg>
+              </div>
+            </div>
+
+            <div class="stat-widget-card">
+              <div>
+                <div class="stat-widget-label">Live Meets Attended</div>
+                <div id="stat-attended-count" class="stat-widget-number">0</div>
+              </div>
+              <div class="stat-widget-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+                </svg>
+              </div>
+            </div>
+
+            <div class="stat-widget-card">
+              <div>
+                <div class="stat-widget-label">Library Replays</div>
+                <div id="stat-replays-count" class="stat-widget-number">0</div>
+              </div>
+              <div class="stat-widget-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polygon points="10 8 16 12 10 16 10 8"></polygon>
+                </svg>
+              </div>
+            </div>
+
+            <div class="stat-widget-card">
+              <div>
+                <div class="stat-widget-label">My Cohorts & Circles</div>
+                <div id="stat-learner-cohorts-count" class="stat-widget-number">0</div>
+              </div>
+              <div class="stat-widget-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Host Quick Stat Cards (Host Mode Only) -->
+          <div class="stat-widget-grid host-only-element">
             <div class="stat-widget-card">
               <div>
                 <div class="stat-widget-label">Total Revenue</div>
@@ -250,13 +294,13 @@
 
             <div class="stat-widget-card">
               <div>
-                <div class="stat-widget-label">Replay Views</div>
-                <div id="stat-host-views" class="stat-widget-number">0</div>
+                <div class="stat-widget-label">Hosted Sessions</div>
+                <div id="stat-hosted-count" class="stat-widget-number">0</div>
               </div>
               <div class="stat-widget-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polygon points="10 8 16 12 10 16 10 8"></polygon>
+                  <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                 </svg>
               </div>
             </div>
@@ -265,20 +309,26 @@
           <!-- Upcoming Live Sessions Grid -->
           <div style="margin-bottom: 2.5rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-              <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Upcoming Scheduled Meets</h3>
+              <div>
+                <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Upcoming Live Sessions</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Interactive classroom stages with low-bandwidth client compositing.</div>
+              </div>
               <button class="btn btn-secondary btn-sm" onclick="window.switchDashboardView('browse')">View All Meets &rarr;</button>
             </div>
-            <div id="overview-upcoming-grid" class="grid"></div>
+            <div id="overview-upcoming-grid" class="grid">
+              <!-- Loaded via dashboard-app.js -->
+            </div>
           </div>
         </div>
 
-        <!-- VIEW 3: BROWSE & SEARCH -->
+        <!-- VIEW 2: BROWSE & SEARCH -->
         <div id="view-browse" class="dashboard-view-panel">
           <div style="margin-bottom: 1.5rem;">
             <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Browse & Search Meets and Courses</h2>
             <p style="font-size: 0.9rem; color: var(--text-secondary);">Discover live interactive classes, masterclass courses, and recorded replays.</p>
           </div>
 
+          <!-- Search Input + Filters -->
           <div style="margin-bottom: 1.5rem;">
             <div style="position: relative; margin-bottom: 1rem;">
               <svg style="position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-muted);" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -288,6 +338,7 @@
               <input type="text" id="browse-search-input" class="form-control" placeholder="Search by topic, course title, meet code, or instructor name..." style="padding-left: 2.75rem; border-radius: var(--radius-pill); font-size: 0.95rem;">
             </div>
 
+            <!-- Filter Pills -->
             <div class="filter-pills-bar">
               <button class="filter-pill active" data-filter="all">All Content</button>
               <button class="filter-pill" data-filter="live">Live Meets</button>
@@ -297,7 +348,33 @@
             </div>
           </div>
 
-          <div id="browse-results-grid" class="grid"></div>
+          <!-- Results Grid -->
+          <div id="browse-results-grid" class="grid">
+            <!-- Injected via dashboard-app.js -->
+          </div>
+        </div>
+
+        <!-- VIEW 3: HOST STUDIO (LEARNER OR HOST CAN TEACH) -->
+        <div id="view-studio" class="dashboard-view-panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.75rem; flex-wrap: wrap; gap: 1rem;">
+            <div>
+              <span class="badge-role badge-student" style="font-size: 0.7rem; text-transform: uppercase;">CREATOR & HOSTING STUDIO</span>
+              <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Your Hosted Classes & Courses</h2>
+              <p style="font-size: 0.88rem; color: var(--text-secondary);">Every member on Rimostage can teach, schedule private meets, or publish courses.</p>
+            </div>
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+              <button class="btn btn-secondary" onclick="window.openCreateCourseModal()">+ Create Course</button>
+              <button class="btn btn-primary" onclick="window.openScheduleModal()">+ Schedule Live Meet</button>
+            </div>
+          </div>
+
+          <!-- Hosted Sessions Grid -->
+          <div style="margin-bottom: 2.5rem;">
+            <h3 style="font-size: 1.2rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 1rem;">Your Scheduled & Active Meets</h3>
+            <div id="studio-sessions-list" class="grid">
+              <!-- Injected via dashboard-app.js -->
+            </div>
+          </div>
         </div>
 
         <!-- VIEW 4: JOIN PRIVATE MEET WITH PASSKEY -->
@@ -336,13 +413,14 @@
           </div>
         </div>
 
-        <!-- VIEW 5: PROMO CODES -->
+        <!-- VIEW 5: PROMO CODES MANAGER -->
         <div id="view-promo" class="dashboard-view-panel">
           <div style="margin-bottom: 1.75rem;">
             <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Promo Codes Manager</h2>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">Generate discount codes with limited redemptions for your courses and live sessions.</p>
+            <p style="font-size: 0.88rem; color: var(--text-secondary);">Create limited-redemption discount codes for your courses or private meets.</p>
           </div>
 
+          <!-- Create Promo Code Card -->
           <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.5rem; margin-bottom: 2rem; box-shadow: var(--shadow-sm);">
             <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 1rem;">Create New Promo Code</h3>
             
@@ -350,16 +428,16 @@
 
             <form id="create-promo-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; align-items: flex-end;">
               <div>
-                <label class="form-label">Code (e.g. LAUNCH100)</label>
-                <input type="text" id="promo-code-input" class="form-control" placeholder="LAUNCH100" required style="text-transform: uppercase;">
+                <label class="form-label">Code (e.g. EARLYBIRD50)</label>
+                <input type="text" id="promo-code-input" class="form-control" placeholder="EARLYBIRD" required style="text-transform: uppercase;">
               </div>
               <div>
                 <label class="form-label">Discount % (1 to 100%)</label>
-                <input type="number" id="promo-discount-input" class="form-control" min="1" max="100" value="100" required>
+                <input type="number" id="promo-discount-input" class="form-control" min="1" max="100" value="50" required>
               </div>
               <div>
                 <label class="form-label">Maximum Redemptions</label>
-                <input type="number" id="promo-max-uses-input" class="form-control" min="1" max="10000" value="50" required>
+                <input type="number" id="promo-max-uses-input" class="form-control" min="1" max="10000" value="25" required>
               </div>
               <div>
                 <button type="submit" id="btn-create-promo" class="btn btn-primary" style="width: 100%;">Create Promo Code</button>
@@ -367,6 +445,7 @@
             </form>
           </div>
 
+          <!-- Promo Codes Table -->
           <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-lg); overflow-x: auto; box-shadow: var(--shadow-sm);">
             <table class="promo-table">
               <thead>
@@ -385,20 +464,22 @@
           </div>
         </div>
 
-        <!-- VIEW 6: LEARNING LIBRARY -->
+        <!-- VIEW 6: MY LEARNING LIBRARY -->
         <div id="view-library" class="dashboard-view-panel">
           <div style="margin-bottom: 1.5rem;">
             <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">My Learning Library</h2>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">Courses and sessions you have enrolled in.</p>
+            <p style="font-size: 0.88rem; color: var(--text-secondary);">All enrolled courses, on-demand video lessons, and live session replays with synced chat.</p>
           </div>
-          <div id="library-items-grid" class="grid"></div>
+          <div id="library-items-grid" class="grid">
+            <!-- Injected via dashboard-app.js -->
+          </div>
         </div>
 
-        <!-- VIEW 7: BILLING & EARNINGS -->
+        <!-- VIEW 7: BILLING & HISTORY -->
         <div id="view-billing" class="dashboard-view-panel">
           <div style="margin-bottom: 1.5rem;">
-            <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Billing & Transaction Records</h2>
-            <p style="font-size: 0.88rem; color: var(--text-secondary);">Verified payment transactions and sales history processed via Paystack.</p>
+            <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Billing & Payment History</h2>
+            <p style="font-size: 0.88rem; color: var(--text-secondary);">Direct transaction receipts processed securely via Paystack.</p>
           </div>
 
           <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-lg); overflow-x: auto; box-shadow: var(--shadow-sm);">
@@ -461,7 +542,7 @@
           </div>
         </div>
 
-        <!-- VIEW 8: ACCOUNT SETTINGS -->
+        <!-- VIEW 8: ACCOUNT & SETTINGS -->
         <div id="view-settings" class="dashboard-view-panel">
           <div style="max-width: 680px; margin: 0 auto;">
             <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 2rem; box-shadow: var(--shadow-sm);">
@@ -478,6 +559,7 @@
                 <div class="form-group">
                   <label class="form-label" for="settings-email">Email Address</label>
                   <input type="email" id="settings-email" class="form-control" disabled style="background: #f1f5f9; cursor: not-allowed;">
+                  <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Email address is linked to your Supabase authentication account.</div>
                 </div>
 
                 <div style="border-top: 1px solid var(--border-color); padding-top: 1.5rem; margin-top: 1.5rem;">
@@ -485,9 +567,9 @@
 
                   <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.25rem;">
                     <div>
-                      <strong style="font-size: 0.9rem; color: var(--navy-dark);">Session Reminders via Email</strong>
+                      <strong style="font-size: 0.9rem; color: var(--navy-dark);">Class Reminders via Email</strong>
                       <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                        Receive automated notifications 24h and 1h before your scheduled classes.
+                        Receive automated reminders 24 hours and 1 hour before scheduled classes.
                       </div>
                     </div>
                     <input type="checkbox" id="settings-email-reminders" style="width: 20px; height: 20px; accent-color: var(--blue-primary); cursor: pointer;" checked>
@@ -495,9 +577,9 @@
 
                   <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.5rem;">
                     <div>
-                      <strong style="font-size: 0.9rem; color: var(--navy-dark);">Low Data / Audio-Only Mode Default</strong>
+                      <strong style="font-size: 0.9rem; color: var(--navy-dark);">Default Low Data / Audio-Only Mode</strong>
                       <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                        Optimize video stream down to canvas composited single stream on low-bandwidth networks.
+                        Prioritize audio and dynamic canvas push on mobile connections to preserve bandwidth.
                       </div>
                     </div>
                     <input type="checkbox" id="settings-low-data" style="width: 20px; height: 20px; accent-color: var(--blue-primary); cursor: pointer;">
@@ -509,6 +591,39 @@
                 </div>
               </form>
             </div>
+
+            <!-- Security & Password Card -->
+            <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 2rem; box-shadow: var(--shadow-sm); margin-top: 1.5rem;">
+              <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.35rem;">Security & Password</h3>
+              <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1.25rem;">Update your account password. Must be at least 8 characters with a mix of letters, numbers, and symbols.</p>
+
+              <div id="settings-password-alert" class="alert alert-success" style="display: none; margin-bottom: 1.25rem;"></div>
+
+              <form id="change-password-form">
+                <div class="form-group">
+                  <label class="form-label" for="settings-new-password">New Password</label>
+                  <input type="password" id="settings-new-password" class="form-control" placeholder="Enter new strong password" required autocomplete="new-password">
+                  <!-- Live requirements indicator -->
+                  <div class="password-requirements" id="settings-pwd-reqs" style="margin-top: 0.6rem; display: none;">
+                    <div class="pwd-req" id="spwd-len">At least 8 characters</div>
+                    <div class="pwd-req" id="spwd-upper">At least 1 uppercase letter</div>
+                    <div class="pwd-req" id="spwd-lower">At least 1 lowercase letter</div>
+                    <div class="pwd-req" id="spwd-num">At least 1 number</div>
+                    <div class="pwd-req" id="spwd-special">At least 1 special character (@#$% etc.)</div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="settings-confirm-password">Confirm New Password</label>
+                  <input type="password" id="settings-confirm-password" class="form-control" placeholder="Re-enter new password" required autocomplete="new-password">
+                  <div id="settings-pwd-match-error" style="color: var(--accent-danger); font-size: 0.78rem; margin-top: 0.35rem; display: none;">Passwords do not match</div>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; border-top: 1px solid var(--border-color); padding-top: 1.25rem; margin-top: 1rem;">
+                  <button type="submit" id="btn-save-password" class="btn btn-secondary">Update Password</button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
 
@@ -516,12 +631,12 @@
     </main>
   </div>
 
-  <!-- Schedule Live Meet Modal (with Private Passkey Toggle) -->
+  <!-- 4. Schedule Live Meet Modal (with Private Passkey Toggle) -->
   <div id="modal-schedule-meet" class="modal-overlay">
     <div class="modal-content" style="max-width: 520px; text-align: left;">
       <div class="modal-header">
         <div>
-          <span class="badge-role badge-host" style="font-size: 0.7rem;">STUDIO</span>
+          <span class="badge-role badge-student" style="font-size: 0.7rem;">STUDIO</span>
           <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Schedule Live Class / Meet</h3>
         </div>
         <button class="modal-close" onclick="window.closeScheduleModal()">&times;</button>
@@ -530,7 +645,7 @@
       <form id="schedule-meet-form" style="margin-top: 1rem;">
         <div class="form-group">
           <label class="form-label" for="new-meet-title">Meet / Class Title</label>
-          <input type="text" id="new-meet-title" class="form-control" placeholder="e.g. Scalable WebRTC Architecture" required>
+          <input type="text" id="new-meet-title" class="form-control" placeholder="e.g. Distributed Consensus Workshop" required>
         </div>
 
         <div class="form-group">
@@ -542,7 +657,7 @@
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div>
               <strong style="color: var(--navy-dark); font-size: 0.9rem;">Private Meeting (Passkey Protected)</strong>
-              <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.15rem;">Require attendees to enter a PIN/Passkey to enter.</div>
+              <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.15rem;">Require participants to enter a PIN/Passkey to enter.</div>
             </div>
             <input type="checkbox" id="meet-is-private-checkbox" style="width: 20px; height: 20px; accent-color: var(--blue-primary); cursor: pointer;">
           </div>
@@ -556,7 +671,7 @@
 
         <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1rem;">
           <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeScheduleModal()">Cancel</button>
-          <button type="submit" id="btn-submit-new-meet" class="btn btn-primary btn-sm">Schedule Live Meet</button>
+          <button type="submit" id="btn-submit-new-meet" class="btn btn-primary btn-sm">Schedule Live Class</button>
         </div>
       </form>
     </div>
@@ -567,7 +682,7 @@
     <div class="modal-content" style="max-width: 520px; text-align: left;">
       <div class="modal-header">
         <div>
-          <span class="badge-role badge-host" style="font-size: 0.7rem;">COURSE CREATOR</span>
+          <span class="badge-role badge-student" style="font-size: 0.7rem;">COURSE CREATOR</span>
           <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Create New Course</h3>
         </div>
         <button class="modal-close" onclick="window.closeCreateCourseModal()">&times;</button>
@@ -684,6 +799,7 @@
     </div>
   </div>
 
+  <!-- Modal Helpers -->
   <script>
     window.openScheduleModal = function() {
       const m = document.getElementById('modal-schedule-meet');

@@ -221,6 +221,10 @@ app.post('/api/auth/signup', async (req, res) => {
     });
 
     if (error) {
+      if (error.message && (error.message.includes('Unregistered API key') || error.message.includes('API key') || error.message.includes('JWT') || error.status === 401)) {
+        console.warn('[Server Auth Notice] Supabase admin key rejected (' + error.message + '). Handing off to client SDK.');
+        return res.status(200).json({ success: false, fallbackToClient: true });
+      }
       return res.status(400).json({ error: error.message });
     }
 

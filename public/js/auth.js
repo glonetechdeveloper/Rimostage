@@ -74,12 +74,18 @@ export async function signUp({ email, password, full_name, role }) {
         if (loginRes.error) throw loginRes.error;
         return loginRes.data;
       }
+      if (result.fallbackToClient) {
+        console.info('Switching to client SDK signup...');
+      }
     } else if (res.status === 400 && contentType.includes('application/json')) {
       const result = await res.json();
-      if (result.error) throw new Error(result.error);
+      if (result.error && !result.error.includes('API key') && !result.error.includes('Unregistered')) {
+        throw new Error(result.error);
+      }
+      console.warn('Server signup returned key notice, proceeding with client SDK:', result.error);
     }
   } catch (serverErr) {
-    if (serverErr.message && !serverErr.message.includes('fetch') && !serverErr.message.includes('JSON')) {
+    if (serverErr.message && !serverErr.message.includes('fetch') && !serverErr.message.includes('JSON') && !serverErr.message.includes('API key') && !serverErr.message.includes('Unregistered')) {
       throw serverErr;
     }
     console.warn('Server signup fallback to client SDK:', serverErr.message);

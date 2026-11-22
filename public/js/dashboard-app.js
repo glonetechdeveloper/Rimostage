@@ -4,10 +4,12 @@
  */
 
 import { getSupabase, getCurrentUser, getApiBaseUrl, parseJsonResponse, apiFetch } from './supabase.js';
+import { validateStrongPassword } from './auth.js';
 
 let currentUser = null;
 let currentRole = 'student';
 let activeView = 'overview';
+let currentRoleMode = 'learner';
 
 // Helper: Escape HTML
 function escapeHtml(str) {
@@ -46,12 +48,14 @@ export async function initDashboardApp() {
 
   currentRole = currentUser.profile?.role || 'student';
   renderUserProfileUI();
+  setupRoleSwitcher();
   setupSidebarToggle();
   setupNavigation();
   setupSearchEngine();
   setupPrivateMeetJoiner();
   setupPromoManager();
   setupSettingsManager();
+  setupChangePasswordManager();
   setupStudioHosting();
   setupCourseCreation();
   setupCohortsManager();
@@ -86,6 +90,65 @@ function renderUserProfileUI() {
     greetingEl.textContent = `Welcome back, ${name}`;
   }
 }
+
+// --- 2.5 ROLE MODE SWITCHER (LEARNER <-> HOST) ---
+export function setRoleMode(mode, save = true) {
+  if (mode !== 'learner' && mode !== 'host') mode = 'learner';
+  currentRoleMode = mode;
+  if (save) {
+    localStorage.setItem('rimostage_active_role_mode', mode);
+  }
+
+  const wrapper = document.getElementById('dashboard-wrapper');
+  if (wrapper) {
+    wrapper.classList.remove('role-mode-learner', 'role-mode-host');
+    wrapper.classList.add(`role-mode-${mode}`);
+  }
+
+  // Update segmented buttons
+  const btnLearner = document.getElementById('btn-role-learner');
+  const btnHost = document.getElementById('btn-role-host');
+  if (btnLearner) btnLearner.classList.toggle('active', mode === 'learner');
+  if (btnHost) btnHost.classList.toggle('active', mode === 'host');
+
+  // Handle active view redirect if currently on a restricted view
+  const hostViews = ['studio', 'promo'];
+  const learnerViews = ['private-meet', 'library'];
+  if (mode === 'learner' && hostViews.includes(activeView)) {
+    switchView('overview');
+  } else if (mode === 'host' && learnerViews.includes(activeView)) {
+    switchView('studio');
+  }
+}
+
+function setupRoleSwitcher() {
+  const btnLearner = document.getElementById('btn-role-learner');
+  const btnHost = document.getElementById('btn-role-host');
+
+  // Initial mode determination:
+  let initialMode = localStorage.getItem('rimostage_active_role_mode');
+  if (!initialMode) {
+    if (window.location.pathname.includes('host-dashboard')) {
+      initialMode = 'host';
+    } else if (currentUser?.profile?.role === 'host') {
+      initialMode = 'host';
+    } else {
+      initialMode = 'learner';
+    }
+  }
+
+  setRoleMode(initialMode, false);
+
+  if (btnLearner) {
+    btnLearner.addEventListener('click', () => setRoleMode('learner'));
+  }
+  if (btnHost) {
+    btnHost.addEventListener('click', () => setRoleMode('host'));
+  }
+}
+
+// Global expose
+window.setRoleMode = setRoleMode;
 
 // --- 3. SIDEBAR TOGGLE & MINIMIZATION ---
 function setupSidebarToggle() {
@@ -603,7 +666,73 @@ async function loadOverviewData() {
   const nextMeetEl = document.getElementById('overview-next-meet-banner');
   const upcomingGrid = document.getElementById('overview-upcoming-grid');
 
+  // Stats elements
+  const statEnrolledEl = document.getElementById('stat-enrolled-count');
+  const statAttendedEl = document.getElementById('stat-attended-count');
+  const statReplaysEl = document.getElementById('stat-replays-count');
+  const statLearnerCohortsEl = document.getElementById('stat-learner-cohorts-count');
+
+  const statRevenueEl = document.getElementById('stat-host-revenue');
+  const statSalesEl = document.getElementById('stat-host-sales');
+  const statAttendeesEl = document.getElementById('stat-host-attendees');
+  const statHostedCountEl = document.getElementById('stat-hosted-count');
+
   try {
+    const userId = currentUser?.user?.id;
+
+    if (userId) {
+      // 1. Learner Stats (Never show revenue or sales to learners)
+      const { data: grants } = await sb
+        .from('access_grants')
+        .select('id, item_type')
+        .eq('user_id', userId);
+
+      if (grants) {
+        if (statEnrolledEl) statEnrolledEl.textContent = grants.filter(g => g.item_type === 'course').length || grants.length;
+        if (statReplaysEl) statReplaysEl.textContent = grants.filter(g => g.item_type === 'replay' || g.item_type === 'lesson').length;
+      }
+
+      // Attended sessions count
+      try {
+        const { count: attendedCount } = await sb
+          .from('session_attendees')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', userId);
+        if (statAttendedEl) statAttendedEl.textContent = attendedCount || 0;
+      } catch (_) {}
+
+      // Learner Cohorts count
+      try {
+        const { count: cohortCount } = await sb
+          .from('cohort_members')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', userId);
+        if (statLearnerCohortsEl) statLearnerCohortsEl.textContent = cohortCount || 0;
+      } catch (_) {}
+
+      // 2. Host Stats (Only for host mode widgets)
+      try {
+        const { data: hostPayments } = await sb
+          .from('payments')
+          .select('amount_kobo, status')
+          .eq('status', 'success');
+
+        if (hostPayments) {
+          const totalKobo = hostPayments.reduce((acc, p) => acc + (p.amount_kobo || 0), 0);
+          if (statRevenueEl) statRevenueEl.textContent = formatPrice(totalKobo);
+          if (statSalesEl) statSalesEl.textContent = hostPayments.length;
+        }
+      } catch (_) {}
+
+      try {
+        const { count: hostedSessionsCount } = await sb
+          .from('sessions')
+          .select('*', { count: 'exact', head: true });
+        if (statHostedCountEl) statHostedCountEl.textContent = hostedSessionsCount || 0;
+      } catch (_) {}
+    }
+
+    // 3. Upcoming Sessions
     const { data: sessions } = await sb
       .from('sessions')
       .select('*')
@@ -812,6 +941,109 @@ async function loadSettingsData() {
       lowDataCheck.checked = !!data.preferences.low_data_mode_default;
     }
   } catch (_) {}
+}
+
+function setupChangePasswordManager() {
+  const form = document.getElementById('change-password-form');
+  const newPwdInput = document.getElementById('settings-new-password');
+  const confirmPwdInput = document.getElementById('settings-confirm-password');
+  const reqsBox = document.getElementById('settings-pwd-reqs');
+  const matchError = document.getElementById('settings-pwd-match-error');
+  const alertEl = document.getElementById('settings-password-alert');
+  const submitBtn = document.getElementById('btn-save-password');
+
+  if (!form || !newPwdInput) return;
+
+  // Real-time password requirement indicator
+  newPwdInput.addEventListener('focus', () => {
+    if (reqsBox) reqsBox.style.display = 'block';
+  });
+
+  newPwdInput.addEventListener('input', () => {
+    if (reqsBox) reqsBox.style.display = 'block';
+    const val = newPwdInput.value;
+
+    const lenEl = document.getElementById('spwd-len');
+    const upperEl = document.getElementById('spwd-upper');
+    const lowerEl = document.getElementById('spwd-lower');
+    const numEl = document.getElementById('spwd-num');
+    const specialEl = document.getElementById('spwd-special');
+
+    if (lenEl) lenEl.classList.toggle('met', val.length >= 8);
+    if (upperEl) upperEl.classList.toggle('met', /[A-Z]/.test(val));
+    if (lowerEl) lowerEl.classList.toggle('met', /[a-z]/.test(val));
+    if (numEl) numEl.classList.toggle('met', /[0-9]/.test(val));
+    if (specialEl) specialEl.classList.toggle('met', /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(val));
+
+    if (confirmPwdInput && confirmPwdInput.value) {
+      if (matchError) matchError.style.display = (val === confirmPwdInput.value) ? 'none' : 'block';
+    }
+  });
+
+  if (confirmPwdInput) {
+    confirmPwdInput.addEventListener('input', () => {
+      const match = (newPwdInput.value === confirmPwdInput.value);
+      if (matchError) matchError.style.display = match ? 'none' : 'block';
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (alertEl) alertEl.style.display = 'none';
+
+    const newPwd = newPwdInput.value;
+    const confirmPwd = confirmPwdInput?.value;
+
+    if (newPwd !== confirmPwd) {
+      if (alertEl) {
+        alertEl.textContent = 'Passwords do not match.';
+        alertEl.className = 'alert alert-error';
+        alertEl.style.display = 'block';
+      }
+      return;
+    }
+
+    const check = validateStrongPassword(newPwd);
+    if (!check.valid) {
+      if (alertEl) {
+        alertEl.textContent = check.message;
+        alertEl.className = 'alert alert-error';
+        alertEl.style.display = 'block';
+      }
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Updating Password...';
+    }
+
+    try {
+      const sb = await getSupabase();
+      const { data, error } = await sb.auth.updateUser({ password: newPwd });
+      if (error) throw error;
+
+      if (alertEl) {
+        alertEl.textContent = 'Password updated successfully! Your new password is now active.';
+        alertEl.className = 'alert alert-success';
+        alertEl.style.display = 'block';
+      }
+      form.reset();
+      if (reqsBox) reqsBox.style.display = 'none';
+      if (matchError) matchError.style.display = 'none';
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = err.message || 'Could not update password. Please try again.';
+        alertEl.className = 'alert alert-error';
+        alertEl.style.display = 'block';
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Update Password';
+      }
+    }
+  });
 }
 
 function setupCourseCreation() {

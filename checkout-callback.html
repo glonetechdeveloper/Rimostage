@@ -7,17 +7,23 @@
   <link rel="stylesheet" href="css/styles.css">
   <link rel="icon" type="image/png" href="/r.png">
 </head>
-<body style="background: var(--bg-surface); min-height: 100vh; display: flex; flex-direction: column;">
-  <!-- Capsule Top Bar with Logo Only -->
-  <header style="padding: 1.5rem; display: flex; justify-content: center; align-items: center; border-bottom: 1px solid var(--border-color); background: #ffffff;">
-    <a href="index.html" class="brand" title="Rimostage">
-      <img src="logo.png" alt="Rimostage" style="height: 44px; width: auto;">
-    </a>
-  </header>
+<body style="background: var(--bg-primary); min-height: 100vh; display: flex; flex-direction: column;">
+  <!-- Floating Capsule Top Bar with Logo Only -->
+  <div class="navbar-floating-wrapper">
+    <header class="navbar" style="max-width: 600px;">
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage">
+      </a>
+      <div style="font-size: 0.85rem; color: var(--text-secondary);">
+        <a href="student-dashboard.html" style="color: var(--blue-primary); font-weight: 600;">Dashboard</a>
+      </div>
+    </header>
+  </div>
 
-  <!-- Main Callback Container -->
-  <main style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 2rem 1.5rem;">
-    <div style="max-width: 520px; width: 100%; background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 2.25rem; box-shadow: var(--shadow-md); text-align: center;">
+  <!-- Main Callback Container with Skewed Geometric Ribbon (Image 6 Style) -->
+  <main class="auth-geometric-wrapper">
+    <div class="auth-geometric-backdrop"></div>
+    <div style="max-width: 520px; width: 100%; background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 2.25rem; box-shadow: var(--shadow-md); text-align: center; position: relative; z-index: 2;">
 
       <!-- 1. Loading State -->
       <div id="state-loading">
@@ -130,7 +136,7 @@
   </footer>
 
   <script type="module">
-    import { getSupabase } from './js/supabase.js';
+    import { getSupabase, apiFetch } from './js/supabase.js';
 
     const params = new URLSearchParams(window.location.search);
     const reference = params.get('reference') || params.get('trxref');
@@ -164,8 +170,7 @@
 
     async function verifyTransaction(ref, mockFlag) {
       try {
-        const res = await fetch(`/api/payments/verify/${encodeURIComponent(ref)}${mockFlag ? '?mock=true' : ''}`);
-        const result = await res.json();
+        const { res, data: result } = await apiFetch(`/api/payments/verify/${encodeURIComponent(ref)}${mockFlag ? '?mock=true' : ''}`);
 
         if (res.ok && result.status === 'success') {
           showSuccess(result);

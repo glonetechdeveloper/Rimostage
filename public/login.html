@@ -245,8 +245,14 @@
 
     function showError(msg) {
       let cleanMsg = msg || 'An error occurred. Please try again.';
-      if (typeof cleanMsg === 'string' && (cleanMsg.includes('<!DOCTYPE') || cleanMsg.includes('Unexpected token'))) {
-        cleanMsg = 'Cannot reach backend server. Please make sure the app is opened at http://localhost:3030.';
+      if (typeof cleanMsg === 'string') {
+        if (cleanMsg.includes('<!DOCTYPE') || cleanMsg.includes('Unexpected token')) {
+          cleanMsg = 'Cannot reach backend server. Please make sure the app is opened at http://localhost:3030.';
+        } else if (cleanMsg.includes('Unregistered API key')) {
+          cleanMsg = 'Invalid or expired Supabase API key. Please verify your Supabase project keys in .env.';
+        } else if (cleanMsg.toLowerCase().includes('rate limit')) {
+          cleanMsg = 'Supabase email limit reached. In your Supabase dashboard (Authentication -> Providers -> Email), turn OFF "Confirm email" to register instantly without rate limits.';
+        }
       }
       authAlert.textContent = cleanMsg;
       authAlert.style.display = 'block';

@@ -961,7 +961,7 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1.25rem;
+  padding: 0 1rem;
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
   gap: 0.5rem;
@@ -970,35 +970,35 @@ a:hover {
 .dashboard-brand {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
   text-decoration: none;
-  overflow: hidden;
-  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
 }
 
 .brand-logo-full {
   height: 38px;
   width: auto;
-  flex-shrink: 0;
+  max-width: 140px;
+  object-fit: contain;
   display: block;
 }
 
 .brand-logo-short {
   display: none !important;
+  height: 36px;
+  width: 36px;
+  object-fit: contain;
 }
 
 .dashboard-brand-name {
-  font-size: 1.15rem;
-  font-weight: 800;
-  color: var(--navy-dark);
-  letter-spacing: -0.02em;
+  display: none !important;
 }
 
-/* Desktop Collapse Arrow Button */
+/* Desktop Collapse Arrow Button (positioned by the side) */
 .sidebar-desktop-collapse-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   border: 1px solid var(--border-color);
   background: #ffffff;
   display: flex;
@@ -1022,24 +1022,100 @@ a:hover {
 }
 
 /* Minimized Sidebar Specifics */
+.dashboard-app-wrapper.sidebar-minimized .dashboard-sidebar-header {
+  padding: 0 0.4rem;
+  flex-direction: column;
+  justify-content: center;
+  height: 84px;
+  gap: 0.4rem;
+}
+
+/* Sidebar Role / Workspace Switcher (Learner <-> Host) */
+.sidebar-role-toggle-container {
+  padding: 0.75rem 0.85rem 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-surface);
+}
+
+.role-segmented-control {
+  display: flex;
+  background: #e2e8f0;
+  border-radius: var(--radius-pill);
+  padding: 3px;
+  gap: 3px;
+}
+
+.role-segment-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.4rem;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.role-segment-btn.active {
+  background: #ffffff;
+  color: var(--blue-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.role-segment-btn:hover:not(.active) {
+  color: var(--navy-dark);
+}
+
+/* Minimized sidebar adjustments for role switcher */
+.dashboard-app-wrapper.sidebar-minimized .sidebar-role-toggle-container {
+  padding: 0.4rem 0.25rem;
+}
+
+.dashboard-app-wrapper.sidebar-minimized .role-segmented-control {
+  flex-direction: column;
+  border-radius: 8px;
+}
+
+.dashboard-app-wrapper.sidebar-minimized .role-btn-text {
+  display: none !important;
+}
+
+.dashboard-app-wrapper.sidebar-minimized .role-segment-btn {
+  padding: 0.4rem;
+  border-radius: 6px;
+}
+
+/* Visibility based on role mode */
+.dashboard-app-wrapper.role-mode-learner .host-only-nav-item,
+.dashboard-app-wrapper.role-mode-learner .sidebar-quick-host-box,
+.dashboard-app-wrapper.role-mode-learner .host-only-element {
+  display: none !important;
+}
+
+.dashboard-app-wrapper.role-mode-host .learner-only-nav-item,
+.dashboard-app-wrapper.role-mode-host .learner-only-element {
+  display: none !important;
+}
+
+.dashboard-app-wrapper.sidebar-minimized .dashboard-brand {
+  justify-content: center;
+  margin: 0 auto;
+}
+
 .dashboard-app-wrapper.sidebar-minimized .brand-logo-full {
   display: none !important;
 }
 
 .dashboard-app-wrapper.sidebar-minimized .brand-logo-short {
-  display: flex !important;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--blue-primary) 0%, var(--blue-cobalt) 100%);
-  color: #ffffff;
-  font-weight: 800;
-  font-size: 1.25rem;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(15, 43, 92, 0.25);
-  text-decoration: none;
-  flex-shrink: 0;
+  display: block !important;
+  margin: 0 auto;
 }
 
 .dashboard-app-wrapper.sidebar-minimized .sidebar-desktop-collapse-btn {
@@ -1261,7 +1337,7 @@ a:hover {
   width: 38px;
   height: 38px;
   border-radius: 8px;
-  display: flex;
+  display: none !important; /* Hidden on desktop by default */
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -1443,6 +1519,10 @@ a:hover {
 
 /* Responsive Dashboard Breakpoints & Mobile Hardening */
 @media (max-width: 960px) {
+  .topbar-hamburger-btn {
+    display: flex !important;
+  }
+
   .dashboard-sidebar {
     transform: translateX(-100%);
     width: 260px !important;
@@ -2543,4 +2623,30 @@ a:hover {
   display: inline-block;
   width: 14px;
   text-align: center;
+}
+
+.pwd-req {
+  color: #64748b;
+  font-size: 0.76rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition: color 0.15s ease;
+}
+
+.pwd-req::before {
+  content: '○';
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+.pwd-req.met {
+  color: var(--accent-success);
+  font-weight: 600;
+}
+
+.pwd-req.met::before {
+  content: '✓';
+  color: var(--accent-success);
+  font-weight: 700;
 }
