@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <!-- Floating Capsule Navbar -->
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage">
+      </a>
+      <nav class="nav-links">
+        <a href="index.html">Home</a>
+        <a href="index.html#courses">Courses</a>
+        <a href="login.html" class="btn btn-secondary">Sign In</a>
+      </nav>
+    </header>
+  </div>
+
+  <!-- Geometric Header Banner (Image 6 Style) -->
+  <section class="page-header-geometric">
+    <div class="container" style="max-width: 860px;">
+      <div>
+        <div style="font-size: 0.8rem; font-weight: 700; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.35rem;">DATA PROTECTION</div>
+        <h1 style="font-size: 2.25rem; font-weight: 800; color: #ffffff; margin-bottom: 0.35rem;">Privacy Policy</h1>
+        <p style="color: #cbd5e1; font-size: 0.95rem;">Last updated: November 2026</p>
+      </div>
+    </div>
+  </section>
+
+  <main class="container" style="max-width: 860px; margin-bottom: 5rem;">
+
+    <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 2.5rem; line-height: 1.8; color: var(--text-secondary); box-shadow: var(--shadow-sm);">
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 0;">1. Information We Collect</h3>
+      <p>We collect information you provide directly to us when creating an account, enrolling in a course, or hosting a live class: your full name, email address, user role (Host or Student), profile image, and course preferences.</p>
+
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 2rem;">2. Payment Data & Paystack Security</h3>
+      <p>Payment transactions are processed directly by Paystack, a PCI-DSS certified payment gateway. Rimostage does not store, process, or transmit full debit card numbers, CVVs, or PINs on our servers. We store only transactional metadata: transaction reference, amount paid in kobo, payment channel, and payment confirmation status.</p>
+
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 2rem;">3. Video, Audio & Room Data</h3>
+      <p>Live classroom interactions, audio, and video streams are routed via encrypted WebRTC connections through LiveKit. Recorded sessions are encoded and securely stored on Mux infrastructure with signed JWT playback tokens. Stream replays incorporate the student's email as a dynamic forensic watermark for digital copyright enforcement.</p>
+
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 2rem;">4. Use of Personal Data</h3>
+      <p>We use your data to:</p>
+      <ul>
+        <li>Deliver course content, verify access grants, and provide live stage streaming.</li>
+        <li>Send automated transactional receipts, class reminders, and replay ready notices.</li>
+        <li>Prevent fraud, enforce community standards, and safeguard intellectual property.</li>
+        <li>Analyze system health, error logs, and optimize mobile network performance.</li>
+      </ul>
+
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 2rem;">5. Email Notifications & Opt-Out</h3>
+      <p>You can opt out of session reminder emails and platform announcements at any time by updating your Notification Preferences in your Student Dashboard Settings.</p>
+
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 2rem;">6. Cookie Policy</h3>
+      <p>We use essential session tokens and local storage keys to maintain your authenticated login session and remember low-data streaming preferences. We do not use third-party behavioral advertising tracking cookies.</p>
+
+      <h3 style="color: var(--navy-dark); font-size: 1.25rem; font-weight: 700; margin-top: 2rem;">7. Data Rights & Inquiries</h3>
+      <p>To request data export or account closure, please email privacy@rimostage.com.</p>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-bottom">
+      <div>&copy; 2026 Rimostage Platform. All rights reserved.</div>
+      <div style="display: flex; gap: 1.5rem;">
+        <a href="terms.html" style="color: var(--text-muted); text-decoration: none;">Terms of Service</a>
+        <a href="privacy.html" style="color: var(--text-muted); text-decoration: none;">Privacy Policy</a>
+        <a href="refund.html" style="color: var(--text-muted); text-decoration: none;">Refund Policy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/cookie-consent.js"></script>
+</body>
+</html>

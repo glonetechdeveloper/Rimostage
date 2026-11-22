@@ -1,26 +1,27 @@
 /**
  * Real-time Chat via LiveKit Data Channels + Supabase Persistence
+ * Includes Host Moderation (Mute Participant, Delete Message, URL Link Blocker) & XSS Protection
  */
 import { getSupabase } from './supabase.js';
 
 export class RoomChat {
-  constructor({ room, sessionId, currentUser, messagesContainerId, inputId, sendBtnId }) {
+  constructor({ room, sessionId, currentUser, isHost, messagesContainerId, inputId, sendBtnId }) {
     this.room = room;
     this.sessionId = sessionId;
     this.currentUser = currentUser;
+    this.isHost = isHost || currentUser?.profile?.role === 'host';
     this.container = document.getElementById(messagesContainerId);
     this.input = document.getElementById(inputId);
     this.sendBtn = document.getElementById(sendBtnId);
+    this.linksAllowed = true;
 
     this.setupListeners();
     this.loadHistory();
   }
 
   setupListeners() {
-    // Send on button click
     this.sendBtn?.addEventListener('click', () => this.sendMessage());
 
-    // Send on Enter key press
     this.input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -28,7 +29,6 @@ export class RoomChat {
       }
     });
 
-    // Receive data channel packets from LiveKit
     if (this.room) {
       this.room.on('dataReceived', (payload, participant) => {
         try {
@@ -38,11 +38,20 @@ export class RoomChat {
 
           if (data.type === 'chat') {
             this.appendMessage({
+              id: data.id,
+              sender_id: data.sender_id || participant?.identity,
               sender_name: data.sender_name || participant?.name || 'Attendee',
               content: data.content,
               created_at: data.created_at || new Date().toISOString(),
               isOwn: participant?.identity === this.currentUser?.user?.id
             });
+          } else if (data.type === 'chat_delete' && data.messageId) {
+            const el = document.getElementById(`chat-msg-${data.messageId}`);
+            if (el) {
+              el.innerHTML = '<span style="color: var(--text-muted); font-style: italic; font-size: 0.75rem;">Message removed by host</span>';
+            }
+          } else if (data.type === 'links_toggle') {
+            this.linksAllowed = Boolean(data.allowed);
           }
         } catch (err) {
           console.warn('Failed to parse incoming data channel message:', err);
@@ -55,6 +64,11 @@ export class RoomChat {
     if (!this.sessionId) return;
     try {
       const sb = await getSupabase();
+
+      // Check session link settings
+      const { data: session } = await sb.from('sessions').select('links_allowed').eq('id', this.sessionId).maybeSingle();
+      if (session) this.linksAllowed = session.links_allowed !== false;
+
       const { data: messages, error } = await sb
         .from('messages')
         .select('*')
@@ -64,12 +78,16 @@ export class RoomChat {
 
       if (messages && messages.length > 0) {
         messages.forEach(msg => {
-          this.appendMessage({
-            sender_name: msg.sender_name,
-            content: msg.content,
-            created_at: msg.created_at,
-            isOwn: msg.sender_id === this.currentUser?.user?.id
-          });
+          if (!msg.is_deleted) {
+            this.appendMessage({
+              id: msg.id,
+              sender_id: msg.sender_id,
+              sender_name: msg.sender_name,
+              content: msg.content,
+              created_at: msg.created_at,
+              isOwn: msg.sender_id === this.currentUser?.user?.id
+            });
+          }
         });
       }
     } catch (err) {
@@ -81,19 +99,28 @@ export class RoomChat {
     const text = this.input.value.trim();
     if (!text) return;
 
+    // Check link restrictions for students
+    const hasLink = /(https?:\/\/|www\.)/i.test(text);
+    if (!this.isHost && !this.linksAllowed && hasLink) {
+      alert('Posting links has been disabled by the instructor in this session.');
+      return;
+    }
+
     const senderName = this.currentUser?.profile?.full_name || this.currentUser?.user?.email?.split('@')[0] || 'User';
     const senderId = this.currentUser?.user?.id;
     const now = new Date().toISOString();
+    const tempId = 'msg-' + Date.now().toString(36);
 
     const msgObj = {
       type: 'chat',
+      id: tempId,
       sender_name: senderName,
       sender_id: senderId,
       content: text,
       created_at: now
     };
 
-    // 1. Send via LiveKit Data Channel (reliable mode)
+    // 1. Send via LiveKit Data Channel
     if (this.room && this.room.localParticipant) {
       try {
         const encoder = new TextEncoder();
@@ -104,8 +131,10 @@ export class RoomChat {
       }
     }
 
-    // Append to local UI immediately
+    // Append to local UI
     this.appendMessage({
+      id: tempId,
+      sender_id: senderId,
       sender_name: senderName,
       content: text,
       created_at: now,
@@ -114,7 +143,7 @@ export class RoomChat {
 
     this.input.value = '';
 
-    // 2. Persist to Supabase messages table in background
+    // 2. Persist to Supabase
     if (this.sessionId && senderId) {
       try {
         const sb = await getSupabase();
@@ -130,19 +159,27 @@ export class RoomChat {
     }
   }
 
-  appendMessage({ sender_name, content, created_at, isOwn }) {
+  appendMessage({ id, sender_id, sender_name, content, created_at, isOwn }) {
     if (!this.container) return;
 
     const timeStr = new Date(created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const bubble = document.createElement('div');
     bubble.className = `chat-bubble ${isOwn ? 'own' : ''}`;
+    if (id) bubble.id = `chat-msg-${id}`;
+
     bubble.innerHTML = `
-      <div class="chat-sender">
+      <div class="chat-sender" style="display: flex; justify-content: space-between; align-items: center;">
         <span>${this.escapeHtml(sender_name)} ${isOwn ? '(You)' : ''}</span>
-        <span class="chat-time">${timeStr}</span>
+        <span class="chat-time" style="font-size: 0.7rem; color: var(--text-muted);">${timeStr}</span>
       </div>
-      <div>${this.escapeHtml(content)}</div>
+      <div class="chat-text" style="word-break: break-word; margin-top: 0.2rem;">${this.escapeHtml(content)}</div>
+      ${this.isHost && !isOwn ? `
+        <div style="display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.4rem; font-size: 0.7rem;">
+          <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="window.moderateDeleteMessage('${id}')">Delete</button>
+          <button class="btn btn-danger btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="window.moderateRemoveUser('${sender_id}', '${this.escapeHtml(sender_name)}')">Remove User</button>
+        </div>
+      ` : ''}
     `;
 
     this.container.appendChild(bubble);

@@ -1,12 +1,91 @@
 /**
  * Authentication & Role Guard System for Rimostage
  */
-import { getSupabase, getCurrentUser } from './supabase.js';
+import { getSupabase, getCurrentUser, getApiBaseUrl } from './supabase.js';
+
+/**
+ * Validate that email belongs strictly to @gmail or @yahoo
+ */
+export function isAllowedEmailDomain(email) {
+  if (!email || typeof email !== 'string') return false;
+  const parts = email.trim().toLowerCase().split('@');
+  if (parts.length !== 2) return false;
+  const domain = parts[1];
+  if (domain === 'gmail.com') return true;
+  if (domain === 'yahoo.com' || /^yahoo\.[a-z]{2,}(\.[a-z]{2})?$/.test(domain)) return true;
+  return false;
+}
+
+/**
+ * Validate strong password: min 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special char
+ */
+export function validateStrongPassword(password) {
+  if (!password || typeof password !== 'string') {
+    return { valid: false, message: 'Password is required.' };
+  }
+  if (password.length < 8) {
+    return { valid: false, message: 'Password must be at least 8 characters long.' };
+  }
+  if (!/[A-Z]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one uppercase letter (A-Z).' };
+  }
+  if (!/[a-z]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one lowercase letter (a-z).' };
+  }
+  if (!/[0-9]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one number (0-9).' };
+  }
+  if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one special character (!@#$%^&* etc).' };
+  }
+  return { valid: true };
+}
 
 /**
  * Sign up a new user with email, password, full name, and role ('host' | 'student')
  */
 export async function signUp({ email, password, full_name, role }) {
+  // Pre-validate email domain
+  if (!isAllowedEmailDomain(email)) {
+    throw new Error('Only @gmail and @yahoo email accounts are permitted on Rimostage.');
+  }
+
+  // Pre-validate password strength
+  const pwdCheck = validateStrongPassword(password);
+  if (!pwdCheck.valid) {
+    throw new Error(pwdCheck.message);
+  }
+
+  // 1. Attempt server-side creation with instant email confirmation
+  try {
+    const apiBase = getApiBaseUrl();
+    const res = await fetch(`${apiBase}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, full_name, role })
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const result = await res.json();
+      if (result.success) {
+        // User registered with email_confirm: true! Sign in directly to establish active browser session
+        const sb = await getSupabase();
+        const loginRes = await sb.auth.signInWithPassword({ email, password });
+        if (loginRes.error) throw loginRes.error;
+        return loginRes.data;
+      }
+    } else if (res.status === 400 && contentType.includes('application/json')) {
+      const result = await res.json();
+      if (result.error) throw new Error(result.error);
+    }
+  } catch (serverErr) {
+    if (serverErr.message && !serverErr.message.includes('fetch') && !serverErr.message.includes('JSON')) {
+      throw serverErr;
+    }
+    console.warn('Server signup fallback to client SDK:', serverErr.message);
+  }
+
+  // 2. Fallback to client-side Supabase SDK
   const sb = await getSupabase();
   const { data, error } = await sb.auth.signUp({
     email,
@@ -22,7 +101,7 @@ export async function signUp({ email, password, full_name, role }) {
   if (error) throw error;
 
   // Ensure profile row exists in public.profiles
-  if (data?.user) {
+  if (data?.user && data?.session) {
     try {
       await sb.from('profiles').upsert({
         id: data.user.id,

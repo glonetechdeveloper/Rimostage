@@ -1,7 +1,7 @@
 /**
  * Student Dashboard Logic with Phase 4: My Library, Payment History & Receipts
  */
-import { getSupabase } from './supabase.js';
+import { getSupabase, apiFetch } from './supabase.js';
 import { protectPage } from './auth.js';
 import { initiateCheckout, formatKoboToNGN } from './checkout.js';
 
@@ -57,9 +57,13 @@ function setupTabs() {
         await loadMyLibrary();
       } else if (targetId === 'tab-payments') {
         await loadPaymentHistory();
+      } else if (targetId === 'tab-settings') {
+        await loadUserSettings();
       }
     });
   });
+
+  document.getElementById('btn-save-settings')?.addEventListener('click', saveUserSettings);
 }
 
 /**
@@ -113,7 +117,7 @@ export async function loadEnrolledSessions() {
     const instructor = session.courses?.profiles?.full_name || 'Instructor';
 
     return `
-      <div class="card" style="border-left: 4px solid ${isLive ? 'var(--accent-success)' : 'var(--blue-primary)'};">
+      <div class="card">
         <div class="card-header">
           <div>
             <h4 class="card-title">${escapeHtml(session.title)}</h4>
@@ -200,7 +204,7 @@ export async function loadEnrolledReplaysAndVideos() {
     const courseTitle = rec.sessions?.courses?.title || 'Course';
     const instructor = rec.sessions?.courses?.profiles?.full_name || 'Instructor';
     itemsHtml += `
-      <div class="card" style="border-left: 4px solid var(--accent-secondary);">
+      <div class="card">
         <div class="card-header">
           <div>
             <h4 class="card-title">${escapeHtml(rec.title || rec.sessions?.title || 'Class Replay')}</h4>
@@ -229,7 +233,7 @@ export async function loadEnrolledReplaysAndVideos() {
     const courseTitle = v.courses?.title || 'Course';
     const instructor = v.courses?.profiles?.full_name || 'Instructor';
     itemsHtml += `
-      <div class="card" style="border-left: 4px solid var(--accent-primary);">
+      <div class="card">
         <div class="card-header">
           <div>
             <h4 class="card-title">Lesson ${v.lesson_number}: ${escapeHtml(v.title)}</h4>
@@ -400,7 +404,7 @@ export async function loadMyLibrary() {
     }
 
     html += `
-      <div class="card" style="border-left: 4px solid var(--accent-success);">
+      <div class="card">
         <div class="card-header">
           <h4 class="card-title">${escapeHtml(title)}</h4>
           <span class="badge-role badge-student">${typeLabel}</span>
@@ -522,6 +526,51 @@ function openReceiptModal(paymentId) {
   `;
 
   modal.classList.add('active');
+}
+
+/**
+ * Notification Settings (Phase 5: Email Opt-Out)
+ */
+async function loadUserSettings() {
+  if (!currentUser?.user?.id) return;
+  try {
+    const { res, data } = await apiFetch(`/api/user/preferences/${currentUser.user.id}`);
+    if (res.ok) {
+      const chkReminders = document.getElementById('setting-reminders-enabled');
+      const chkMarketing = document.getElementById('setting-marketing-enabled');
+      if (chkReminders) chkReminders.checked = data.reminder_emails_enabled !== false;
+      if (chkMarketing) chkMarketing.checked = data.marketing_emails_enabled !== false;
+    }
+  } catch (err) {
+    console.warn('Failed to load user preferences:', err);
+  }
+}
+
+async function saveUserSettings() {
+  if (!currentUser?.user?.id) return;
+  const btn = document.getElementById('btn-save-settings');
+  if (btn) btn.disabled = true;
+
+  const reminderEmails = document.getElementById('setting-reminders-enabled')?.checked ?? true;
+  const marketingEmails = document.getElementById('setting-marketing-enabled')?.checked ?? true;
+
+  try {
+    const { res } = await apiFetch(`/api/user/preferences/${currentUser.user.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reminder_emails_enabled: reminderEmails,
+        marketing_emails_enabled: marketingEmails
+      })
+    });
+
+    if (!res.ok) throw new Error('Failed to update settings');
+    alert('Preferences saved successfully.');
+  } catch (err) {
+    alert('Error saving preferences: ' + err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function formatDuration(totalSeconds) {

@@ -2,7 +2,7 @@
  * Live Room Controller for Rimostage
  * Orchestrates LiveKit connections, Stage Compositor publishing, Chat, Notes, and Low-Bandwidth Mode.
  */
-import { getCurrentUser, getSupabase } from './supabase.js';
+import { getCurrentUser, getSupabase, apiFetch } from './supabase.js';
 import { StageCompositor, LayoutModes } from './stage.js';
 import { RoomChat } from './chat.js';
 import { RoomNotesManager } from './notes.js';
@@ -218,7 +218,7 @@ async function joinRoom() {
 
   try {
     // Request access token from server.js with session and user ID for access verification
-    const tokenRes = await fetch('/api/livekit/token', {
+    const { res: tokenRes, data: tokenData } = await apiFetch('/api/livekit/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -230,8 +230,6 @@ async function joinRoom() {
         userId: currentUser.user.id
       })
     });
-
-    const tokenData = await tokenRes.json();
 
     // Phase 4: Handle 403 Forbidden / Payment Required
     if (tokenRes.status === 403 || tokenData.code === 'PAYMENT_REQUIRED') {
@@ -261,15 +259,67 @@ async function joinRoom() {
     await livekitRoom.connect(livekitUrl, token);
     console.log('Connected to LiveKit room!');
 
-    // Initialize Chat & Notes modules
+    // Initialize Chat & Notes modules with host moderation support
     new RoomChat({
       room: livekitRoom,
       sessionId: currentSession.id,
       currentUser,
+      isHost,
       messagesContainerId: 'chat-messages-container',
       inputId: 'chat-input',
       sendBtnId: 'chat-send-btn'
     });
+
+    // Bind Host Moderation Actions
+    window.moderateDeleteMessage = async (messageId) => {
+      if (!confirm('Remove this message from the live chat?')) return;
+      try {
+        await apiFetch('/api/room/delete-message', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messageId, hostId: currentUser?.user?.id })
+        });
+        if (livekitRoom?.localParticipant) {
+          const encoder = new TextEncoder();
+          const data = encoder.encode(JSON.stringify({ type: 'chat_delete', messageId }));
+          await livekitRoom.localParticipant.publishData(data, { reliable: true });
+        }
+        const el = document.getElementById(`chat-msg-${messageId}`);
+        if (el) el.innerHTML = '<span style="color: var(--text-muted); font-style: italic; font-size: 0.75rem;">Message removed by host</span>';
+      } catch (e) {
+        alert('Failed to remove message: ' + e.message);
+      }
+    };
+
+    window.moderateRemoveUser = async (participantIdentity, name) => {
+      if (!confirm(`Remove participant (${name}) from the live stage?`)) return;
+      try {
+        await apiFetch('/api/room/remove-participant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            roomName: currentSession.livekit_room_name,
+            participantIdentity
+          })
+        });
+        alert(`${name} has been removed from the session.`);
+      } catch (e) {
+        alert('Failed to remove participant: ' + e.message);
+      }
+    };
+
+    // Log student/host session attendance and recording consent
+    if (currentSession?.id && currentUser?.user?.id) {
+      apiFetch('/api/room/attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: currentSession.id,
+          userId: currentUser.user.id,
+          recordingConsentGiven: true
+        })
+      }).catch(e => console.warn('Attendance logging notice:', e.message));
+    }
 
     new RoomNotesManager({
       courseId: currentSession.course_id,
@@ -365,10 +415,28 @@ function setupRoomEvents(room) {
     track.detach();
   });
 
-  // Low-Bandwidth Network Quality Indicator
+  // Low-Bandwidth Network Quality Indicator & Reconnection Handling
+  room.on(LK.RoomEvent.Reconnecting, () => {
+    console.warn('LiveKit room reconnecting...');
+    const banner = document.getElementById('reconnecting-banner');
+    if (banner) banner.style.display = 'flex';
+  });
+
+  room.on(LK.RoomEvent.Reconnected, () => {
+    console.log('LiveKit room reconnected!');
+    const banner = document.getElementById('reconnecting-banner');
+    if (banner) banner.style.display = 'none';
+  });
+
   room.on(LK.RoomEvent.ConnectionQualityChanged, (quality, participant) => {
     if (participant === room.localParticipant) {
       updateNetworkQualityBadge(quality);
+      // Auto-fallback warning on poor mobile connection
+      if (!isHost && !isAudioOnlyMode && (quality === LK.ConnectionQuality.Poor || quality === LK.ConnectionQuality.Lost)) {
+        console.warn('Poor connection detected. Displaying low data mode suggestion.');
+        const lowDataBanner = document.getElementById('low-data-banner');
+        if (lowDataBanner) lowDataBanner.style.display = 'block';
+      }
     }
   });
 
@@ -400,7 +468,7 @@ function setupRoomEvents(room) {
 async function startRecording() {
   if (!currentSession?.id) return;
   try {
-    const res = await fetch('/api/recording/start', {
+    const { res, data } = await apiFetch('/api/recording/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -408,7 +476,6 @@ async function startRecording() {
         roomName: currentSession.livekit_room_name
       })
     });
-    const data = await res.json();
     if (res.ok && data.egressId) {
       activeEgressId = data.egressId;
       isRecordingActive = true;
@@ -424,7 +491,7 @@ async function startRecording() {
 async function stopRecording() {
   if (!activeEgressId) return;
   try {
-    await fetch('/api/recording/stop', {
+    await apiFetch('/api/recording/stop', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

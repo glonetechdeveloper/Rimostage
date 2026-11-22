@@ -37,7 +37,11 @@ export async function initHostDashboard() {
 export async function loadCourses() {
   const sb = await getSupabase();
   const listEl = document.getElementById('courses-list');
-  listEl.innerHTML = '<div style="color: var(--text-muted);">Loading courses...</div>';
+  listEl.innerHTML = `
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width: 80%;"></div></div>
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width: 80%;"></div></div>
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line" style="width: 80%;"></div></div>
+  `;
 
   const { data: courses, error } = await sb
     .from('courses')
@@ -47,7 +51,7 @@ export async function loadCourses() {
 
   if (error) {
     console.error('Error fetching host courses:', error);
-    listEl.innerHTML = `<div class="alert alert-error">Failed to load courses: ${error.message}</div>`;
+    listEl.innerHTML = `<div class="alert alert-error" style="grid-column: 1 / -1;">Failed to load courses: ${escapeHtml(error.message)}</div>`;
     return;
   }
 
@@ -55,9 +59,12 @@ export async function loadCourses() {
 
   if (currentCourses.length === 0) {
     listEl.innerHTML = `
-      <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; background: var(--bg-surface); border: 1px dashed var(--border-color); border-radius: var(--radius-lg);">
-        <h3 style="margin-bottom: 0.5rem;">No courses created yet</h3>
-        <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Create your first course to start scheduling live stage classes.</p>
+      <div class="empty-state">
+        <div class="empty-state-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+        </div>
+        <div class="empty-state-title">No courses created yet</div>
+        <div class="empty-state-desc">Create your first course to begin scheduling live stage sessions and organizing lesson modules.</div>
         <button class="btn btn-primary" onclick="window.openCreateCourseModal()">+ Create New Course</button>
       </div>
     `;
@@ -91,7 +98,10 @@ export async function loadCourses() {
 export async function loadUpcomingSessions() {
   const sb = await getSupabase();
   const listEl = document.getElementById('sessions-list');
-  listEl.innerHTML = '<div style="color: var(--text-muted);">Loading scheduled sessions...</div>';
+  listEl.innerHTML = `
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div></div>
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div></div>
+  `;
 
   const { data: sessions, error } = await sb
     .from('sessions')
@@ -101,14 +111,18 @@ export async function loadUpcomingSessions() {
 
   if (error) {
     console.error('Error fetching sessions:', error);
-    listEl.innerHTML = `<div class="alert alert-error">Failed to load sessions: ${error.message}</div>`;
+    listEl.innerHTML = `<div class="alert alert-error" style="grid-column: 1 / -1;">Failed to load sessions: ${escapeHtml(error.message)}</div>`;
     return;
   }
 
   if (!sessions || sessions.length === 0) {
     listEl.innerHTML = `
-      <div style="grid-column: 1 / -1; text-align: center; padding: 2rem; background: var(--bg-surface); border: 1px dashed var(--border-color); border-radius: var(--radius-lg); color: var(--text-muted);">
-        No live sessions scheduled yet. Use "+ Session" on any course to schedule one.
+      <div class="empty-state">
+        <div class="empty-state-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+        </div>
+        <div class="empty-state-title">No live sessions scheduled</div>
+        <div class="empty-state-desc">Schedule a live class session on any course to broadcast on the interactive compositor stage.</div>
       </div>
     `;
     return;
@@ -119,7 +133,7 @@ export async function loadUpcomingSessions() {
     const dateFormatted = new Date(session.scheduled_at).toLocaleString();
 
     return `
-      <div class="card" style="border-left: 4px solid ${isLive ? 'var(--accent-success)' : 'var(--accent-primary)'};">
+      <div class="card">
         <div class="card-header">
           <div>
             <h4 class="card-title">${escapeHtml(session.title)}</h4>

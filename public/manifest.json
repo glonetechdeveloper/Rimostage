@@ -1,0 +1,21 @@
+{
+  "name": "Rimostage",
+  "short_name": "Rimostage",
+  "description": "Interactive Live Stage, Course Learning and Replay Platform",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#050d21",
+  "theme_color": "#0f2b5c",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

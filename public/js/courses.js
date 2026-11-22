@@ -182,7 +182,7 @@ async function loadCourseSessions() {
     }
 
     return `
-      <div class="card" style="margin-bottom: 1rem; border-left: 4px solid ${isLive ? 'var(--accent-success)' : 'var(--blue-primary)'};">
+      <div class="card" style="margin-bottom: 1rem;">
         <div class="card-header">
           <div>
             <h4 class="card-title">${escapeHtml(session.title)}</h4>
@@ -246,7 +246,7 @@ async function loadCourseVideosAndReplays() {
     }
 
     html += `
-      <div class="card" style="margin-bottom: 0.75rem; border-left: 4px solid var(--accent-primary);">
+      <div class="card" style="margin-bottom: 0.75rem;">
         <div class="card-header">
           <div>
             <h4 class="card-title">Lesson ${v.lesson_number}: ${escapeHtml(v.title)}</h4>
@@ -278,7 +278,7 @@ async function loadCourseVideosAndReplays() {
     }
 
     html += `
-      <div class="card" style="margin-bottom: 0.75rem; border-left: 4px solid var(--accent-secondary);">
+      <div class="card" style="margin-bottom: 0.75rem;">
         <div class="card-header">
           <div>
             <h4 class="card-title">${escapeHtml(r.title || 'Live Session Replay')}</h4>

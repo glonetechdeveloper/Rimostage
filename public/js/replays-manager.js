@@ -15,7 +15,10 @@ export async function loadReplays() {
   const container = document.getElementById('replays-list');
   if (!container) return;
 
-  container.innerHTML = '<div style="color: var(--text-muted);">Loading recordings...</div>';
+  container.innerHTML = `
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div></div>
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div></div>
+  `;
 
   try {
     const sb = await getSupabase();
@@ -26,14 +29,18 @@ export async function loadReplays() {
       .order('created_at', { ascending: false });
 
     if (error) {
-      container.innerHTML = `<div class="alert alert-error">Failed to load replays: ${error.message}</div>`;
+      container.innerHTML = `<div class="alert alert-error" style="grid-column: 1 / -1;">Failed to load replays: ${escapeHtml(error.message)}</div>`;
       return;
     }
 
     if (!recordings || recordings.length === 0) {
       container.innerHTML = `
-        <div style="grid-column: 1 / -1; padding: 2rem; background: var(--bg-surface); border: 1px dashed var(--border-color); border-radius: var(--radius-lg); text-align: center; color: var(--text-muted);">
-          No session replays recorded yet. When you host a live class with recording enabled, the replay will appear here.
+        <div class="empty-state">
+          <div class="empty-state-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>
+          </div>
+          <div class="empty-state-title">No session replays recorded yet</div>
+          <div class="empty-state-desc">When you host a live stage class with recording enabled, the processed Mux replay will appear here with instant viewer watermarks.</div>
         </div>
       `;
       return;

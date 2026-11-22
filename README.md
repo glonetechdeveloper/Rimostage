@@ -79,3 +79,70 @@ Visit **`http://localhost:3030`** in your browser.
    - Powered by `@mux/mux-player` CDN web component with signed JWT playback tokens.
    - Side panel displays the session's archived chat history and lecture notes/handouts.
    - Accessible from Student Dashboard for all enrolled courses.
+
+
+### Phase 4: Payments & Access Control (Paystack)
+- **Granular Pricing**: Hosts can set prices in NGN on complete courses, individual live sessions, replays, and pre-recorded lessons.
+- **Server-Verified Checkout**: Amounts computed server-side from PostgreSQL integer kobo (`amount_kobo`, `price_kobo`) preventing client-side price tampering.
+- **HMAC SHA512 Webhook**: Cryptographically verified Paystack webhook with idempotent charge handling.
+- **Source of Truth Access Grants (`access_grants`)**: SQL security definer `public.has_access()` verifies grants before issuing LiveKit room tokens and Mux signed playback tokens.
+- **Student Library & Payment History**: Tabulated receipts with reference, date, payment channel, and printable modal receipt.
+- **Host Revenue Management**: Recent sales table, breakdown by content item, and host-initiated refunds that instantly revoke access grants.
+- **Forensic Video Watermarking**: Student email dynamically overlaid on player viewports to protect against unauthorized redistribution.
+
+### Phase 5-6: Polish, Safety & Launch Readiness
+- **Host Dashboard Polish**:
+  - Analytics cards: Total Revenue, Paid Orders, Class Attendees, and Replay Views.
+  - Revenue Over Time chart rendered using vanilla HTML5 Canvas with smooth curves and gradient fills.
+  - Loading skeleton states and standardized SVG empty states.
+- **Email Notifications & Scheduler**:
+  - Integrated via Resend / Brevo with a graceful dev dry-run fallback.
+  - Transactional receipts on Paystack purchase, welcome emails on registration, and replay-ready alerts.
+  - Idempotent 15-minute cron scheduler checking `email_logs` to dispatch class reminders (24h and 1h before start).
+  - User notification preferences toggle in Student Dashboard Settings.
+- **Mobile & Low-Bandwidth Optimizations**:
+  - Tested down to 360px viewport widths with responsive tables, floating navbar, and drawer menus.
+  - Live room manual "Low Data Mode" toggle + automatic fallback on poor mobile connections.
+  - Floating reconnecting banner.
+  - Progressive Web App (PWA) with `manifest.json` and `sw.js` for app-shell caching.
+- **Security Hardening**:
+  - `express-rate-limit` with stricter rules on tokens and checkout.
+  - `helmet` security headers.
+  - Live chat abuse controls (host mute, participant removal, message deletion, URL link blocking).
+  - Client-side XSS escaping on all user content.
+- **Legal & Trust Pages**:
+  - Professional editable templates: Terms of Service (`terms.html`), Privacy Policy (`privacy.html`), and Refund Policy (`refund.html`).
+  - First-visit cookie consent banner (`cookie-consent.js`).
+  - Active session recording consent logging (`session_attendance` table).
+- **Quality & Monitoring**:
+  - System health probe at `/health` reporting database latency and uptime.
+  - Structured request logging with status codes and latency.
+  - Client-side error telemetry (`sentry-logger.js`).
+  - Comprehensive manual QA checklist (`QA_CHECKLIST.md`).
+  - Demo data seeder (`scripts/seed.js`).
+- **Beta Launch Support**:
+  - In-app feedback widget (`feedback.js`) saving directly to `beta_feedback`.
+  - Invite-only signup gating mode with code verification (`beta_invites`).
+  - Pilot test script (`BETA_TEST_SCRIPT.md`) for running a real 30-minute class end-to-end.
+
+---
+
+## Troubleshooting & Common Questions
+
+### 1. Port 3000 Conflict
+If port 3000 is occupied by VS Code Live Preview, the server runs on port **3030** by default. Set `PORT=3030` in `.env`.
+
+### 2. LiveKit or Mux Missing Credentials
+If third-party API keys are set to placeholder or demo values, the server gracefully falls back to dev mode:
+- LiveKit token endpoint issues mock JWTs.
+- Mux direct upload issues mock upload URLs.
+- Paystack checkout test mode uses Paystack sandbox cards.
+
+### 3. Database Migration Sequence
+Always run SQL migrations in sequential order:
+```
+1. 20261121000000_initial_schema.sql
+2. 20261121000001_phase3_recordings.sql
+3. 20261121000002_phase4_payments_access.sql
+4. 20261121000003_phase5_launch.sql
+```

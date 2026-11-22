@@ -4,7 +4,9 @@ import dotenv from 'dotenv';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
-import { AccessToken, EgressClient, EncodedFileOutput, WebhookReceiver } from 'livekit-server-sdk';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { AccessToken, EgressClient, EncodedFileOutput, WebhookReceiver, RoomServiceClient } from 'livekit-server-sdk';
 import Mux from '@mux/mux-node';
 import { createClient } from '@supabase/supabase-js';
 
@@ -16,7 +18,56 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3030;
 
+// Security Headers (Helmet)
+app.use(helmet({
+  contentSecurityPolicy: false, // Allows LiveKit, Mux player, KaTeX CDN resources
+  crossOriginEmbedderPolicy: false
+}));
+
+// Rate Limiters
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again later.' }
+});
+
+const sensitiveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Rate limit exceeded on secure endpoint. Please try again later.' }
+});
+
+const paymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many payment requests. Please wait a few moments.' }
+});
+
 app.use(cors());
+
+// Structured Request Logger
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    if (req.path.startsWith('/api') || req.path === '/health') {
+      console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl || req.url} ${res.statusCode} ${duration}ms`);
+    }
+  });
+  next();
+});
+
+// Apply rate limits
+app.use('/api/', generalLimiter);
+app.use('/api/livekit/token', sensitiveLimiter);
+app.use('/api/mux/playback-token', sensitiveLimiter);
+app.use('/api/payments/initialize', paymentLimiter);
 
 // Retain rawBody for cryptographic webhook signature verification
 app.use(express.json({
@@ -25,8 +76,16 @@ app.use(express.json({
   }
 }));
 
-// Serve static frontend files from /public
-app.use(express.static(path.join(__dirname, 'public')));
+// Serve static frontend files from /public with strict cache-control for HTML
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+  }
+}));
 
 // Initialize Supabase Admin Client (if configured)
 const supabaseUrl = process.env.SUPABASE_URL || '';
@@ -42,11 +101,13 @@ const livekitUrl = process.env.LIVEKIT_URL || '';
 
 let livekitWebhookReceiver = null;
 let livekitEgressClient = null;
+let livekitRoomService = null;
 
 if (livekitApiKey && livekitApiSecret) {
   livekitWebhookReceiver = new WebhookReceiver(livekitApiKey, livekitApiSecret);
   if (livekitUrl && !livekitUrl.includes('demo')) {
     livekitEgressClient = new EgressClient(livekitUrl, livekitApiKey, livekitApiSecret);
+    livekitRoomService = new RoomServiceClient(livekitUrl, livekitApiKey, livekitApiSecret);
   }
 }
 
@@ -88,6 +149,103 @@ app.get('/api/config', (req, res) => {
     livekitUrl: process.env.LIVEKIT_URL || '',
     paystackPublicKey
   });
+});
+
+// Helpers: Email Domain & Password Strength Enforcement
+function isAllowedEmailDomain(email) {
+  if (!email || typeof email !== 'string') return false;
+  const parts = email.trim().toLowerCase().split('@');
+  if (parts.length !== 2) return false;
+  const domain = parts[1];
+  if (domain === 'gmail.com') return true;
+  if (domain === 'yahoo.com' || /^yahoo\.[a-z]{2,}(\.[a-z]{2})?$/.test(domain)) return true;
+  return false;
+}
+
+function validateStrongPassword(password) {
+  if (!password || typeof password !== 'string') {
+    return { valid: false, message: 'Password is required' };
+  }
+  if (password.length < 8) {
+    return { valid: false, message: 'Password must be at least 8 characters long.' };
+  }
+  if (!/[A-Z]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one uppercase letter (A-Z).' };
+  }
+  if (!/[a-z]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one lowercase letter (a-z).' };
+  }
+  if (!/[0-9]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one number (0-9).' };
+  }
+  if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`]/.test(password)) {
+    return { valid: false, message: 'Password must contain at least one special character (e.g. !@#$%^&*).' };
+  }
+  return { valid: true };
+}
+
+// Server-assisted user signup (creates user with email_confirm: true for instant login)
+app.post('/api/auth/signup', async (req, res) => {
+  try {
+    const { email, password, full_name, role } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    if (!isAllowedEmailDomain(email)) {
+      return res.status(400).json({
+        error: 'Only @gmail and @yahoo email accounts are permitted on Rimostage.'
+      });
+    }
+
+    const pwdCheck = validateStrongPassword(password);
+    if (!pwdCheck.valid) {
+      return res.status(400).json({ error: pwdCheck.message });
+    }
+
+    if (!supabase) {
+      return res.status(503).json({ error: 'Supabase admin is not configured on the server' });
+    }
+
+    const assignedRole = (role === 'host') ? 'host' : 'student';
+    const userName = full_name || email.split('@')[0];
+
+    const { data, error } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: userName,
+        role: assignedRole
+      }
+    });
+
+    if (error) {
+      return res.status(400).json({ error: error.message });
+    }
+
+    // Upsert into profiles if table exists
+    try {
+      await supabase.from('profiles').upsert({
+        id: data.user.id,
+        email: data.user.email,
+        full_name: userName,
+        role: assignedRole
+      });
+    } catch (_) {}
+
+    res.json({
+      success: true,
+      user: {
+        id: data.user.id,
+        email: data.user.email,
+        role: assignedRole,
+        full_name: userName
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Internal registration error' });
+  }
 });
 
 // LiveKit room access token
@@ -223,6 +381,972 @@ app.post('/api/recording/stop', async (req, res) => {
   } catch (err) {
     console.error('Error stopping room recording:', err);
     res.status(500).json({ error: err.message || 'Failed to stop recording' });
+  }
+});
+
+// =========================================================
+// PRIVATE MEETS, PROMO CODES & UNIFIED SEARCH
+// =========================================================
+
+const inMemoryPromoCodes = new Map();
+const inMemoryPrivateMeets = new Map();
+
+/**
+ * Create Live Meet (Public or Private with Passkey)
+ * POST /api/meets/create
+ */
+app.post('/api/meets/create', async (req, res) => {
+  try {
+    const {
+      title,
+      courseId,
+      scheduledAt,
+      recordEnabled,
+      priceKobo,
+      isPrivate,
+      passkey,
+      userId
+    } = req.body || {};
+
+    if (!title) {
+      return res.status(400).json({ error: 'Meet title is required' });
+    }
+
+    const meetCode = `RIMO-${Math.floor(1000 + Math.random() * 9000)}`;
+    const livekitRoomName = `room-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+    const sessionId = `meet-${Date.now()}`;
+
+    const meetData = {
+      id: sessionId,
+      title,
+      course_id: courseId || null,
+      scheduled_at: scheduledAt || new Date().toISOString(),
+      record_enabled: !!recordEnabled,
+      price_kobo: parseInt(priceKobo, 10) || 0,
+      price: (parseInt(priceKobo, 10) || 0) / 100,
+      is_private: !!isPrivate,
+      meet_code: meetCode,
+      passkey: passkey || null,
+      livekit_room_name: livekitRoomName,
+      status: 'scheduled',
+      creator_id: userId || null
+    };
+
+    // Attempt persist to Supabase sessions
+    if (supabase) {
+      try {
+        const { data, error } = await supabase.from('sessions').insert({
+          title: meetData.title,
+          course_id: meetData.course_id,
+          scheduled_at: meetData.scheduled_at,
+          record_enabled: meetData.record_enabled,
+          price_kobo: meetData.price_kobo,
+          price: meetData.price,
+          is_private: meetData.is_private,
+          meet_code: meetData.meet_code,
+          passkey: meetData.passkey,
+          livekit_room_name: meetData.livekit_room_name,
+          status: 'scheduled'
+        }).select().single();
+
+        if (!error && data) {
+          meetData.id = data.id;
+        }
+      } catch (dbErr) {
+        console.warn('Could not insert session into Supabase (falling back to memory):', dbErr.message);
+      }
+    }
+
+    inMemoryPrivateMeets.set(meetCode, meetData);
+    inMemoryPrivateMeets.set(meetData.id, meetData);
+
+    res.json({
+      success: true,
+      meet: {
+        id: meetData.id,
+        title: meetData.title,
+        meetCode: meetData.meet_code,
+        isPrivate: meetData.is_private,
+        passkey: meetData.passkey,
+        livekitRoomName: meetData.livekit_room_name,
+        scheduledAt: meetData.scheduled_at,
+        priceKobo: meetData.price_kobo
+      }
+    });
+  } catch (err) {
+    console.error('Error creating meet:', err);
+    res.status(500).json({ error: err.message || 'Failed to create meet' });
+  }
+});
+
+/**
+ * Verify Private Meet Code & Passkey
+ * POST /api/meets/verify-passkey
+ */
+app.post('/api/meets/verify-passkey', async (req, res) => {
+  try {
+    const { meetCode, passkey, userId } = req.body || {};
+    if (!meetCode || !passkey) {
+      return res.status(400).json({ error: 'Meet code and passkey are required' });
+    }
+
+    const cleanCode = meetCode.trim().toUpperCase();
+    let meet = inMemoryPrivateMeets.get(cleanCode);
+
+    if (!meet && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('sessions')
+          .select('*')
+          .eq('meet_code', cleanCode)
+          .single();
+        if (!error && data) {
+          meet = data;
+        }
+      } catch (_) {}
+    }
+
+    if (!meet) {
+      return res.status(404).json({ error: 'Meet not found with this code' });
+    }
+
+    if (meet.is_private && meet.passkey && meet.passkey.trim() !== passkey.trim()) {
+      return res.status(401).json({ error: 'Incorrect passkey for this private meet' });
+    }
+
+    // Grant student access if verified
+    if (userId && supabase) {
+      try {
+        await supabase.from('access_grants').upsert({
+          user_id: userId,
+          item_type: 'session',
+          item_id: meet.id,
+          source: 'passkey'
+        }, { onConflict: 'user_id,item_type,item_id' });
+      } catch (_) {}
+    }
+
+    res.json({
+      valid: true,
+      sessionId: meet.id,
+      roomName: meet.livekit_room_name || meet.livekitRoomName,
+      title: meet.title
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error verifying passkey' });
+  }
+});
+
+/**
+ * Create Promo Code
+ * POST /api/promo/create
+ */
+app.post('/api/promo/create', async (req, res) => {
+  try {
+    const { code, discountPercent, maxUses, applicableCourseId, expiresAt, creatorId } = req.body || {};
+
+    if (!code || !discountPercent) {
+      return res.status(400).json({ error: 'Code and discount percentage are required' });
+    }
+
+    const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const discount = Math.min(100, Math.max(1, parseInt(discountPercent, 10) || 10));
+    const usesLimit = Math.max(1, parseInt(maxUses, 10) || 50);
+
+    const promoData = {
+      id: `promo-${Date.now()}`,
+      code: cleanCode,
+      creator_id: creatorId || null,
+      discount_percent: discount,
+      max_uses: usesLimit,
+      uses_count: 0,
+      applicable_course_id: applicableCourseId || null,
+      expires_at: expiresAt || null,
+      is_active: true,
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      try {
+        const { data, error } = await supabase.from('promo_codes').insert({
+          code: promoData.code,
+          creator_id: promoData.creator_id,
+          discount_percent: promoData.discount_percent,
+          max_uses: promoData.max_uses,
+          applicable_course_id: promoData.applicable_course_id,
+          expires_at: promoData.expires_at,
+          is_active: true
+        }).select().single();
+
+        if (!error && data) {
+          promoData.id = data.id;
+        }
+      } catch (dbErr) {
+        console.warn('Could not save promo to Supabase (saving in-memory):', dbErr.message);
+      }
+    }
+
+    inMemoryPromoCodes.set(cleanCode, promoData);
+
+    res.json({ success: true, promoCode: promoData });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to create promo code' });
+  }
+});
+
+/**
+ * List Creator's Promo Codes
+ * GET /api/promo/list?creatorId=...
+ */
+app.get('/api/promo/list', async (req, res) => {
+  try {
+    const { creatorId } = req.query;
+    let list = [];
+
+    if (supabase && creatorId) {
+      try {
+        const { data, error } = await supabase
+          .from('promo_codes')
+          .select('*')
+          .eq('creator_id', creatorId)
+          .order('created_at', { ascending: false });
+        if (!error && data) {
+          list = data;
+        }
+      } catch (_) {}
+    }
+
+    // Merge in-memory promo codes
+    for (const p of inMemoryPromoCodes.values()) {
+      if (!creatorId || p.creator_id === creatorId) {
+        if (!list.some(x => x.code === p.code)) {
+          list.push(p);
+        }
+      }
+    }
+
+    res.json({ promoCodes: list });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to list promo codes' });
+  }
+});
+
+/**
+ * Apply Promo Code
+ * POST /api/promo/apply
+ */
+app.post('/api/promo/apply', async (req, res) => {
+  try {
+    const { code, itemType, itemId, userId, originalPriceKobo } = req.body || {};
+    if (!code) {
+      return res.status(400).json({ error: 'Promo code is required' });
+    }
+
+    const cleanCode = code.trim().toUpperCase();
+    let promo = inMemoryPromoCodes.get(cleanCode);
+
+    if (!promo && supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('promo_codes')
+          .select('*')
+          .eq('code', cleanCode)
+          .single();
+        if (!error && data) {
+          promo = data;
+        }
+      } catch (_) {}
+    }
+
+    if (!promo) {
+      return res.status(404).json({ error: 'Promo code does not exist' });
+    }
+
+    if (!promo.is_active) {
+      return res.status(400).json({ error: 'This promo code is no longer active' });
+    }
+
+    if (promo.uses_count >= promo.max_uses) {
+      return res.status(400).json({ error: 'This promo code has reached its maximum redemptions limit' });
+    }
+
+    if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
+      return res.status(400).json({ error: 'This promo code has expired' });
+    }
+
+    // Increment usage
+    promo.uses_count = (promo.uses_count || 0) + 1;
+    if (supabase) {
+      try {
+        await supabase
+          .from('promo_codes')
+          .update({ uses_count: promo.uses_count })
+          .eq('id', promo.id);
+      } catch (_) {}
+    }
+
+    const discountPercent = promo.discount_percent;
+
+    // 100% discount: grant instant access
+    if (discountPercent === 100) {
+      if (userId && itemId && itemType && supabase) {
+        try {
+          await supabase.from('access_grants').upsert({
+            user_id: userId,
+            item_type: itemType,
+            item_id: itemId,
+            source: 'promo_free'
+          }, { onConflict: 'user_id,item_type,item_id' });
+        } catch (_) {}
+      }
+
+      return res.json({
+        valid: true,
+        discountPercent: 100,
+        freeAccessGranted: true,
+        message: '100% discount applied! You have been granted instant free access.'
+      });
+    }
+
+    const price = parseInt(originalPriceKobo, 10) || 0;
+    const discountedPriceKobo = Math.round(price * (1 - discountPercent / 100));
+
+    res.json({
+      valid: true,
+      discountPercent,
+      freeAccessGranted: false,
+      originalPriceKobo: price,
+      discountedPriceKobo,
+      message: `${discountPercent}% discount applied!`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to apply promo code' });
+  }
+});
+
+/**
+ * Unified Search for Meets, Courses & Replays
+ * GET /api/meets/search?q=...&filter=...
+ */
+app.get('/api/meets/search', async (req, res) => {
+  try {
+    const query = (req.query.q || '').trim().toLowerCase();
+    const filter = (req.query.filter || 'all').toLowerCase();
+
+    let courses = [];
+    let sessions = [];
+
+    if (supabase) {
+      try {
+        const [cRes, sRes] = await Promise.all([
+          supabase.from('courses').select('*, profiles:host_id(full_name)').order('created_at', { ascending: false }),
+          supabase.from('sessions').select('*, courses:course_id(title)').order('scheduled_at', { ascending: false })
+        ]);
+        courses = cRes.data || [];
+        sessions = sRes.data || [];
+      } catch (_) {}
+    }
+
+    // Merge in-memory meets
+    for (const m of inMemoryPrivateMeets.values()) {
+      if (!sessions.some(s => s.meet_code === m.meet_code)) {
+        sessions.push(m);
+      }
+    }
+
+    // Filter results
+    let results = [];
+
+    if (filter === 'all' || filter === 'courses') {
+      courses.forEach(c => {
+        if (!query || c.title?.toLowerCase().includes(query) || c.description?.toLowerCase().includes(query)) {
+          results.push({
+            type: 'course',
+            id: c.id,
+            title: c.title,
+            description: c.description,
+            priceKobo: c.price_kobo || (c.price ? Math.round(c.price * 100) : 0),
+            creator: c.profiles?.full_name || 'Instructor',
+            link: `/course.html?id=${c.id}`
+          });
+        }
+      });
+    }
+
+    if (filter === 'all' || filter === 'live' || filter === 'meets') {
+      sessions.forEach(s => {
+        if (!query || s.title?.toLowerCase().includes(query) || s.meet_code?.toLowerCase().includes(query)) {
+          results.push({
+            type: 'meet',
+            id: s.id,
+            title: s.title,
+            courseTitle: s.courses?.title || 'Standalone Meet',
+            scheduledAt: s.scheduled_at,
+            isLive: s.status === 'live',
+            isPrivate: !!s.is_private,
+            meetCode: s.meet_code,
+            priceKobo: s.price_kobo || (s.price ? Math.round(s.price * 100) : 0),
+            link: `/room.html?sessionId=${s.id}&room=${encodeURIComponent(s.livekit_room_name || '')}`
+          });
+        }
+      });
+    }
+
+    res.json({ results, total: results.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Search failed' });
+  }
+});
+
+// =========================================================
+// COHORTS, INNER CIRCLES & RECURRING SPACES
+// =========================================================
+
+const inMemoryCohorts = new Map();
+const inMemoryCohortMembers = new Map(); // key: `${cohortId}:${userId}`
+const inMemoryCohortAnnouncements = new Map(); // key: cohortId => []
+const inMemoryCohortSessions = new Map(); // key: cohortId => []
+
+// Seed sample programs if memory is empty
+if (inMemoryCohorts.size === 0) {
+  const seedCohort1 = {
+    id: 'cohort-elite-mastermind',
+    host_id: 'seed-host-1',
+    host_name: 'Dr. Tunde Alabi',
+    title: 'Elite Web3 & Cloud Architecture Mastermind',
+    description: 'An exclusive monthly inner circle for senior engineers and technical founders. Weekly live interactive stages, architecture reviews, and high-level networking.',
+    category: 'inner_circle',
+    cadence: 'monthly',
+    duration_weeks: 8,
+    price_kobo: 2500000,
+    price: 25000,
+    max_members: 30,
+    enrolled_count: 14,
+    waitlist_enabled: true,
+    is_private: false,
+    passkey: null,
+    livekit_room_name: 'cohort-elite-mastermind',
+    created_at: new Date().toISOString()
+  };
+
+  const seedCohort2 = {
+    id: 'cohort-product-design-sprint',
+    host_id: 'seed-host-2',
+    host_name: 'Amara Nwosu',
+    title: '6-Week UI/UX & Design Systems Sprint',
+    description: 'Hands-on cohort-based program building enterprise design systems in Figma. Real client briefs, stage critique sessions, and portfolio prep.',
+    category: 'cohort',
+    cadence: 'one_time',
+    duration_weeks: 6,
+    price_kobo: 3500000,
+    price: 35000,
+    max_members: 25,
+    enrolled_count: 18,
+    waitlist_enabled: true,
+    is_private: false,
+    passkey: null,
+    livekit_room_name: 'cohort-product-design',
+    created_at: new Date().toISOString()
+  };
+
+  const seedCohort3 = {
+    id: 'cohort-devops-bootcamp',
+    host_id: 'seed-host-3',
+    host_name: 'Rimostage Engineering',
+    title: 'Weekend Docker & Kubernetes Bootcamp',
+    description: 'Free community sprint covering modern containerization and automated deployments for low-bandwidth environments.',
+    category: 'bootcamp',
+    cadence: 'free',
+    duration_weeks: 4,
+    price_kobo: 0,
+    price: 0,
+    max_members: 100,
+    enrolled_count: 42,
+    waitlist_enabled: true,
+    is_private: false,
+    passkey: null,
+    livekit_room_name: 'cohort-devops-bootcamp',
+    created_at: new Date().toISOString()
+  };
+
+  inMemoryCohorts.set(seedCohort1.id, seedCohort1);
+  inMemoryCohorts.set(seedCohort2.id, seedCohort2);
+  inMemoryCohorts.set(seedCohort3.id, seedCohort3);
+
+  inMemoryCohortMembers.set(`${seedCohort1.id}:demo-u1`, {
+    id: 'cm-1',
+    cohort_id: seedCohort1.id,
+    user_id: 'demo-u1',
+    user_name: 'Femi Otedola',
+    user_email: 'femi@gmail.com',
+    status: 'active',
+    paid_amount_kobo: 2500000,
+    joined_at: new Date(Date.now() - 86400000 * 3).toISOString()
+  });
+
+  inMemoryCohortMembers.set(`${seedCohort1.id}:demo-u2`, {
+    id: 'cm-2',
+    cohort_id: seedCohort1.id,
+    user_id: 'demo-u2',
+    user_name: 'Bilikisu Musa',
+    user_email: 'bilikisu@yahoo.com',
+    status: 'waitlist',
+    paid_amount_kobo: 0,
+    joined_at: new Date(Date.now() - 86400000).toISOString()
+  });
+}
+
+/**
+ * 1. Create a Cohort or Inner Circle
+ * POST /api/cohorts/create
+ */
+app.post('/api/cohorts/create', async (req, res) => {
+  try {
+    const {
+      title,
+      description,
+      category,
+      cadence,
+      durationWeeks,
+      priceKobo,
+      maxMembers,
+      waitlistEnabled,
+      isPrivate,
+      passkey,
+      hostId,
+      hostName
+    } = req.body || {};
+
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Cohort or Inner Circle title is required' });
+    }
+
+    const cohortId = `cohort-${Date.now()}`;
+    const livekitRoomName = `cohort-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+    const duration = parseInt(durationWeeks, 10) || 4;
+    const price = parseInt(priceKobo, 10) || 0;
+    const cap = parseInt(maxMembers, 10) || 50;
+
+    const cohortRecord = {
+      id: cohortId,
+      host_id: hostId || 'anonymous-host',
+      host_name: hostName || 'Instructor',
+      title: title.trim(),
+      description: description || '',
+      category: category || 'cohort',
+      cadence: cadence || 'monthly',
+      duration_weeks: duration,
+      price_kobo: price,
+      price: price / 100,
+      max_members: cap,
+      enrolled_count: 0,
+      waitlist_count: 0,
+      waitlist_enabled: waitlistEnabled !== false,
+      is_private: !!isPrivate,
+      passkey: passkey || null,
+      livekit_room_name: livekitRoomName,
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase && hostId) {
+      try {
+        const { data, error } = await supabase.from('cohorts').insert({
+          host_id: hostId,
+          title: cohortRecord.title,
+          description: cohortRecord.description,
+          category: cohortRecord.category,
+          cadence: cohortRecord.cadence,
+          duration_weeks: cohortRecord.duration_weeks,
+          price_kobo: cohortRecord.price_kobo,
+          max_members: cohortRecord.max_members,
+          waitlist_enabled: cohortRecord.waitlist_enabled,
+          is_private: cohortRecord.is_private,
+          passkey: cohortRecord.passkey,
+          livekit_room_name: livekitRoomName
+        }).select().single();
+
+        if (!error && data) {
+          cohortRecord.id = data.id;
+        }
+      } catch (dbErr) {
+        console.warn('Could not persist cohort to Supabase (saving in memory):', dbErr.message);
+      }
+    }
+
+    inMemoryCohorts.set(cohortRecord.id, cohortRecord);
+
+    res.json({ success: true, cohort: cohortRecord });
+  } catch (err) {
+    console.error('Error creating cohort:', err);
+    res.status(500).json({ error: err.message || 'Failed to create cohort' });
+  }
+});
+
+/**
+ * 2. List Cohorts & Inner Circles
+ * GET /api/cohorts
+ */
+app.get('/api/cohorts', async (req, res) => {
+  try {
+    const { category, cadence, hostId, userId, q } = req.query || {};
+    let list = [];
+
+    if (supabase) {
+      try {
+        let query = supabase.from('cohorts').select('*, profiles:host_id(full_name)').order('created_at', { ascending: false });
+        if (category && category !== 'all') query = query.eq('category', category);
+        if (cadence && cadence !== 'all') query = query.eq('cadence', cadence);
+        if (hostId) query = query.eq('host_id', hostId);
+
+        const { data, error } = await query;
+        if (!error && data) {
+          list = data.map(c => ({
+            ...c,
+            host_name: c.profiles?.full_name || 'Instructor'
+          }));
+        }
+      } catch (_) {}
+    }
+
+    // Merge in-memory cohorts
+    for (const c of inMemoryCohorts.values()) {
+      if (!list.some(x => x.id === c.id)) {
+        let match = true;
+        if (category && category !== 'all' && c.category !== category) match = false;
+        if (cadence && cadence !== 'all' && c.cadence !== cadence) match = false;
+        if (hostId && c.host_id !== hostId) match = false;
+        if (match) list.push(c);
+      }
+    }
+
+    // Calculate real member & waitlist counts
+    const enriched = list.map(c => {
+      let enrolled = c.enrolled_count || 0;
+      let waitlisted = c.waitlist_count || 0;
+
+      for (const m of inMemoryCohortMembers.values()) {
+        if (m.cohort_id === c.id) {
+          if (m.status === 'active') enrolled++;
+          if (m.status === 'waitlist') waitlisted++;
+        }
+      }
+
+      return {
+        ...c,
+        enrolled_count: enrolled,
+        waitlist_count: waitlisted,
+        is_full: enrolled >= (c.max_members || 50)
+      };
+    });
+
+    res.json({ cohorts: enriched, total: enriched.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to fetch cohorts' });
+  }
+});
+
+/**
+ * 3. Get Single Cohort by ID
+ * GET /api/cohorts/:id
+ */
+app.get('/api/cohorts/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { userId } = req.query;
+
+    let cohort = inMemoryCohorts.get(id);
+
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('cohorts')
+          .select('*, profiles:host_id(full_name, email)')
+          .eq('id', id)
+          .single();
+        if (!error && data) {
+          cohort = {
+            ...data,
+            host_name: data.profiles?.full_name || cohort?.host_name || 'Instructor'
+          };
+        }
+      } catch (_) {}
+    }
+
+    if (!cohort) {
+      return res.status(404).json({ error: 'Cohort not found' });
+    }
+
+    // Fetch members and waitlist
+    let membersList = [];
+    if (supabase) {
+      try {
+        const { data: dbMembers } = await supabase
+          .from('cohort_members')
+          .select('*')
+          .eq('cohort_id', id);
+        if (dbMembers) membersList = dbMembers;
+      } catch (_) {}
+    }
+
+    for (const m of inMemoryCohortMembers.values()) {
+      if (m.cohort_id === id && !membersList.some(x => x.id === m.id || x.user_id === m.user_id)) {
+        membersList.push(m);
+      }
+    }
+
+    const activeMembers = membersList.filter(m => m.status === 'active');
+    const waitlistMembers = membersList.filter(m => m.status === 'waitlist');
+
+    // Fetch sessions & announcements
+    let sessions = inMemoryCohortSessions.get(id) || [];
+    let announcements = inMemoryCohortAnnouncements.get(id) || [];
+
+    if (supabase) {
+      try {
+        const [sRes, aRes] = await Promise.all([
+          supabase.from('cohort_sessions').select('*').eq('cohort_id', id).order('scheduled_at', { ascending: true }),
+          supabase.from('cohort_announcements').select('*').eq('cohort_id', id).order('created_at', { ascending: false })
+        ]);
+        if (sRes.data) sessions = sRes.data;
+        if (aRes.data) announcements = aRes.data;
+      } catch (_) {}
+    }
+
+    // Determine current user relation
+    let isHost = false;
+    let isMember = false;
+    let isWaitlisted = false;
+
+    if (userId) {
+      isHost = (cohort.host_id === userId);
+      const userRecord = membersList.find(m => m.user_id === userId);
+      if (userRecord) {
+        if (userRecord.status === 'active') isMember = true;
+        if (userRecord.status === 'waitlist') isWaitlisted = true;
+      }
+    }
+
+    res.json({
+      cohort: {
+        ...cohort,
+        enrolled_count: activeMembers.length,
+        waitlist_count: waitlistMembers.length,
+        is_full: activeMembers.length >= (cohort.max_members || 50)
+      },
+      isHost,
+      isMember,
+      isWaitlisted,
+      members: activeMembers,
+      waitlist: waitlistMembers,
+      sessions,
+      announcements
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to fetch cohort details' });
+  }
+});
+
+/**
+ * 4. Join Cohort (Free Enrollment or Waitlist)
+ * POST /api/cohorts/:id/join
+ */
+app.post('/api/cohorts/:id/join', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { userId, userEmail, userName, waitlistOnly, passkey } = req.body || {};
+
+    if (!userId || !userEmail) {
+      return res.status(400).json({ error: 'userId and userEmail are required' });
+    }
+
+    let cohort = inMemoryCohorts.get(id);
+    if (!cohort && supabase) {
+      try {
+        const { data } = await supabase.from('cohorts').select('*').eq('id', id).single();
+        if (data) cohort = data;
+      } catch (_) {}
+    }
+
+    if (!cohort) return res.status(404).json({ error: 'Cohort not found' });
+
+    if (cohort.is_private && cohort.passkey && cohort.passkey.trim() !== (passkey || '').trim()) {
+      return res.status(401).json({ error: 'Invalid private passkey' });
+    }
+
+    // Determine status
+    const currentEnrolled = Array.from(inMemoryCohortMembers.values()).filter(m => m.cohort_id === id && m.status === 'active').length;
+    const isFull = currentEnrolled >= (cohort.max_members || 50);
+
+    let assignedStatus = 'active';
+    let message = 'Enrolled successfully!';
+
+    if (waitlistOnly || isFull) {
+      assignedStatus = 'waitlist';
+      message = 'You have been added to the priority waitlist for the next cohort period!';
+    } else if (cohort.price_kobo > 0) {
+      return res.status(400).json({ error: 'This is a paid cohort. Please use Paystack checkout.' });
+    }
+
+    const memberRecord = {
+      id: `cm-${Date.now()}`,
+      cohort_id: id,
+      user_id: userId,
+      user_email: userEmail,
+      user_name: userName || userEmail.split('@')[0],
+      status: assignedStatus,
+      paid_amount_kobo: 0,
+      joined_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      try {
+        await supabase.from('cohort_members').upsert({
+          cohort_id: id,
+          user_id: userId,
+          user_email: userEmail,
+          user_name: memberRecord.user_name,
+          status: assignedStatus,
+          paid_amount_kobo: 0
+        }, { onConflict: 'cohort_id,user_id' });
+      } catch (_) {}
+    }
+
+    inMemoryCohortMembers.set(`${id}:${userId}`, memberRecord);
+
+    res.json({
+      success: true,
+      status: assignedStatus,
+      message,
+      member: memberRecord
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to join cohort' });
+  }
+});
+
+/**
+ * 5. Admit Waitlisted Member
+ * POST /api/cohorts/:id/members/:memberId/admit
+ */
+app.post('/api/cohorts/:id/members/:memberId/admit', async (req, res) => {
+  try {
+    const { id, memberId } = req.params;
+
+    // Search in-memory
+    let target = null;
+    for (const [key, m] of inMemoryCohortMembers.entries()) {
+      if (m.cohort_id === id && (m.id === memberId || m.user_id === memberId)) {
+        m.status = 'active';
+        target = m;
+        inMemoryCohortMembers.set(key, m);
+        break;
+      }
+    }
+
+    if (supabase) {
+      try {
+        await supabase
+          .from('cohort_members')
+          .update({ status: 'active' })
+          .eq('cohort_id', id)
+          .or(`id.eq.${memberId},user_id.eq.${memberId}`);
+      } catch (_) {}
+    }
+
+    res.json({ success: true, message: 'Member admitted into active cohort!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to admit member' });
+  }
+});
+
+/**
+ * 6. Post Cohort Announcement
+ * POST /api/cohorts/:id/announcements
+ */
+app.post('/api/cohorts/:id/announcements', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, content, authorId } = req.body || {};
+
+    if (!title || !content) {
+      return res.status(400).json({ error: 'Title and content are required' });
+    }
+
+    const item = {
+      id: `ann-${Date.now()}`,
+      cohort_id: id,
+      author_id: authorId || 'host',
+      title: title.trim(),
+      content: content.trim(),
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      try {
+        await supabase.from('cohort_announcements').insert({
+          cohort_id: id,
+          author_id: authorId,
+          title: item.title,
+          content: item.content
+        });
+      } catch (_) {}
+    }
+
+    const list = inMemoryCohortAnnouncements.get(id) || [];
+    list.unshift(item);
+    inMemoryCohortAnnouncements.set(id, list);
+
+    res.json({ success: true, announcement: item });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to post announcement' });
+  }
+});
+
+/**
+ * 7. Schedule Live Cohort Stage
+ * POST /api/cohorts/:id/sessions
+ */
+app.post('/api/cohorts/:id/sessions', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, scheduledAt, durationMinutes } = req.body || {};
+
+    if (!title) return res.status(400).json({ error: 'Title is required' });
+
+    let cohort = inMemoryCohorts.get(id);
+    const roomName = cohort?.livekit_room_name || `cohort-${id}`;
+
+    const session = {
+      id: `cs-${Date.now()}`,
+      cohort_id: id,
+      title: title.trim(),
+      scheduled_at: scheduledAt || new Date().toISOString(),
+      duration_minutes: parseInt(durationMinutes, 10) || 60,
+      livekit_room_name: roomName,
+      status: 'scheduled',
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      try {
+        await supabase.from('cohort_sessions').insert({
+          cohort_id: id,
+          title: session.title,
+          scheduled_at: session.scheduled_at,
+          duration_minutes: session.duration_minutes,
+          livekit_room_name: roomName,
+          status: 'scheduled'
+        });
+      } catch (_) {}
+    }
+
+    const list = inMemoryCohortSessions.get(id) || [];
+    list.push(session);
+    inMemoryCohortSessions.set(id, list);
+
+    res.json({ success: true, session });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to schedule session' });
   }
 });
 
@@ -460,14 +1584,26 @@ app.post('/api/webhooks/mux', async (req, res) => {
 
       if (supabase) {
         // 1. Update recordings table if matches asset ID
-        await supabase
+        const { data: updatedRec } = await supabase
           .from('recordings')
           .update({
             status: 'ready',
             mux_playback_id: playbackId,
             duration_seconds: durationSeconds
           })
-          .eq('mux_asset_id', asset.id);
+          .eq('mux_asset_id', asset.id)
+          .select('*, sessions(title, courses(title, profiles:host_id(email)))')
+          .maybeSingle();
+
+        if (updatedRec?.sessions?.courses?.profiles?.email) {
+          sendEmail({
+            to: updatedRec.sessions.courses.profiles.email,
+            subject: `Replay Ready: ${updatedRec.sessions.title || 'Live Session'}`,
+            templateName: 'replay_ready',
+            referenceId: updatedRec.id,
+            html: generateReplayReadyEmailHtml(updatedRec.sessions.title, updatedRec.sessions.courses.title)
+          }).catch(e => console.error('Error sending replay ready email:', e.message));
+        }
 
         // 2. Update course_videos table if matches asset or upload ID
         await supabase
@@ -520,15 +1656,26 @@ app.post('/api/payments/initialize', async (req, res) => {
       return res.status(400).json({ error: 'itemType, itemId, userId, and userEmail are required' });
     }
 
-    if (!['course', 'session', 'recording', 'course_video'].includes(itemType)) {
-      return res.status(400).json({ error: 'Invalid itemType. Must be course, session, recording, or course_video' });
+    if (!['course', 'session', 'recording', 'course_video', 'cohort'].includes(itemType)) {
+      return res.status(400).json({ error: 'Invalid itemType. Must be course, session, recording, course_video, or cohort' });
     }
 
     let itemTitle = 'Course Item';
     let amountKobo = 0;
     let parentCourseId = null;
 
-    if (supabase) {
+    if (itemType === 'cohort') {
+      let c = inMemoryCohorts.get(itemId);
+      if (supabase) {
+        try {
+          const { data: dbC } = await supabase.from('cohorts').select('id, title, price_kobo').eq('id', itemId).single();
+          if (dbC) c = dbC;
+        } catch (_) {}
+      }
+      if (!c) return res.status(404).json({ error: 'Cohort or Inner Circle not found' });
+      itemTitle = c.title;
+      amountKobo = c.price_kobo || 0;
+    } else if (supabase) {
       if (itemType === 'course') {
         const { data: c, error } = await supabase.from('courses').select('id, title, price, price_kobo').eq('id', itemId).single();
         if (error || !c) return res.status(404).json({ error: 'Course not found' });
@@ -575,6 +1722,30 @@ app.post('/api/payments/initialize', async (req, res) => {
             course_id: parentCourseId
           }, { onConflict: 'student_id, course_id' });
         }
+
+        // If free cohort, register member
+        if (itemType === 'cohort') {
+          await supabase.from('cohort_members').upsert({
+            cohort_id: itemId,
+            user_id: userId,
+            user_email: userEmail,
+            status: 'active',
+            paid_amount_kobo: 0
+          }, { onConflict: 'cohort_id,user_id' });
+        }
+      }
+
+      if (itemType === 'cohort') {
+        inMemoryCohortMembers.set(`${itemId}:${userId}`, {
+          id: `cm-${Date.now()}`,
+          cohort_id: itemId,
+          user_id: userId,
+          user_email: userEmail,
+          user_name: userEmail.split('@')[0],
+          status: 'active',
+          paid_amount_kobo: 0,
+          joined_at: new Date().toISOString()
+        });
       }
 
       return res.json({
@@ -729,6 +1900,32 @@ app.get('/api/payments/verify/:reference', async (req, res) => {
             course_id: paymentRecord.item_id
           }, { onConflict: 'student_id, course_id' });
         }
+
+        // If purchased cohort, add active membership
+        if (paymentRecord.item_type === 'cohort') {
+          await supabase.from('cohort_members').upsert({
+            cohort_id: paymentRecord.item_id,
+            user_id: paymentRecord.user_id,
+            user_email: paymentRecord.customer_email,
+            status: 'active',
+            paid_amount_kobo: paymentRecord.amount_kobo,
+            payment_reference: paymentRecord.reference
+          }, { onConflict: 'cohort_id,user_id' });
+        }
+      }
+
+      if (paymentRecord && paymentRecord.item_type === 'cohort') {
+        inMemoryCohortMembers.set(`${paymentRecord.item_id}:${paymentRecord.user_id}`, {
+          id: `cm-${Date.now()}`,
+          cohort_id: paymentRecord.item_id,
+          user_id: paymentRecord.user_id,
+          user_email: paymentRecord.customer_email,
+          user_name: paymentRecord.customer_email.split('@')[0],
+          status: 'active',
+          paid_amount_kobo: paymentRecord.amount_kobo,
+          payment_reference: paymentRecord.reference,
+          joined_at: new Date().toISOString()
+        });
       }
     }
 
@@ -810,6 +2007,18 @@ app.post('/api/webhooks/paystack', async (req, res) => {
               student_id: paymentRecord.user_id,
               course_id: paymentRecord.item_id
             }, { onConflict: 'student_id, course_id' });
+          }
+
+          // Dispatch purchase receipt email
+          const buyerEmail = paymentRecord.customer_email || data.customer?.email;
+          if (buyerEmail) {
+            sendEmail({
+              to: buyerEmail,
+              subject: `Receipt: ${paymentRecord.metadata?.itemTitle || 'Your Rimostage Order'}`,
+              templateName: 'purchase_receipt',
+              referenceId: reference,
+              html: generateReceiptEmailHtml(paymentRecord)
+            }).catch(e => console.error('Error sending receipt email:', e.message));
           }
         }
       }
@@ -908,7 +2117,510 @@ app.post('/api/payments/refund', async (req, res) => {
 });
 
 /**
- * 5. Host Revenue Summary Endpoint
+ * Email Delivery & Idempotent Reminder System (Phase 5-6)
+ */
+async function sendEmail({ to, subject, html, text, templateName, referenceId }) {
+  if (!to) return { skipped: true, reason: 'No recipient' };
+
+  // 1. Check idempotency in email_logs
+  if (supabase && templateName && referenceId) {
+    try {
+      const { data: existing } = await supabase
+        .from('email_logs')
+        .select('id')
+        .eq('recipient_email', to)
+        .eq('template_name', templateName)
+        .eq('reference_id', referenceId)
+        .maybeSingle();
+
+      if (existing) {
+        console.log(`[Email] Skipped duplicate: ${templateName} to ${to} (ref: ${referenceId})`);
+        return { skipped: true, reason: 'Already sent' };
+      }
+    } catch (e) {
+      console.warn('Idempotency check warning:', e.message);
+    }
+  }
+
+  const resendApiKey = process.env.RESEND_API_KEY || '';
+  const brevoApiKey = process.env.BREVO_API_KEY || '';
+  const fromEmail = process.env.EMAIL_FROM || 'Rimostage <notifications@rimostage.com>';
+  let sent = false;
+  let errorMsg = null;
+
+  try {
+    if (resendApiKey && !resendApiKey.includes('placeholder')) {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [to],
+          subject,
+          html,
+          text: text || html.replace(/<[^>]*>?/gm, '')
+        })
+      });
+      if (resp.ok) sent = true;
+      else errorMsg = await resp.text();
+    } else if (brevoApiKey && !brevoApiKey.includes('placeholder')) {
+      const cleanFrom = fromEmail.includes('<') ? fromEmail.replace(/.*<(.+)>/, '$1') : fromEmail;
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { email: cleanFrom, name: 'Rimostage' },
+          to: [{ email: to }],
+          subject,
+          htmlContent: html
+        })
+      });
+      if (resp.ok) sent = true;
+      else errorMsg = await resp.text();
+    } else {
+      // Dev mode: simulated delivery
+      console.log(`[Email Service (Dev Mode)] Delivered to ${to} | Subject: "${subject}" | Template: ${templateName || 'general'}`);
+      sent = true;
+    }
+  } catch (err) {
+    errorMsg = err.message;
+    console.error(`[Email Service Error]`, err);
+  }
+
+  // Record delivery in email_logs
+  if (supabase && templateName && referenceId) {
+    try {
+      await supabase.from('email_logs').insert({
+        recipient_email: to,
+        template_name: templateName,
+        reference_id: referenceId,
+        status: sent ? 'sent' : 'failed',
+        error_message: errorMsg
+      });
+    } catch (e) {
+      console.warn('Failed to insert email_logs:', e.message);
+    }
+  }
+
+  return { sent, error: errorMsg };
+}
+
+function generateWelcomeEmailHtml(name) {
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 2rem; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <h2 style="color: #0f2b5c; margin-top: 0;">Welcome to Rimostage</h2>
+      <p style="color: #334155; font-size: 15px; line-height: 1.6;">Hello ${name || 'there'},</p>
+      <p style="color: #334155; font-size: 15px; line-height: 1.6;">Your Rimostage account is ready. Experience live stage classes with real-time screen and camera compositing, crystal-clear replays, and video lessons tailored for fast, reliable delivery.</p>
+      <div style="margin: 2rem 0;">
+        <a href="http://localhost:${PORT}/login.html" style="background: #0f2b5c; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 20px; font-weight: 600; display: inline-block;">Go to Your Dashboard</a>
+      </div>
+      <p style="color: #64748b; font-size: 13px; border-top: 1px solid #e2e8f0; padding-top: 1rem;">Rimostage — Interactive Live Stage & Course Learning Platform</p>
+    </div>
+  `;
+}
+
+function generateReceiptEmailHtml(p) {
+  const itemTitle = p.metadata?.itemTitle || p.item_type || 'Digital Content';
+  const amountNGN = (p.amount_kobo ? (p.amount_kobo / 100) : (p.amount || 0)).toLocaleString();
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 2rem; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <h2 style="color: #0f2b5c; margin-top: 0;">Payment Receipt</h2>
+      <p style="color: #334155; font-size: 15px; line-height: 1.6;">Thank you for your purchase on Rimostage. Your access has been confirmed.</p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.25rem; margin: 1.5rem 0;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+          <tr>
+            <td style="padding: 6px 0; color: #64748b;">Item:</td>
+            <td style="padding: 6px 0; text-align: right; font-weight: 600; color: #0f2b5c;">${itemTitle}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 0; color: #64748b;">Reference:</td>
+            <td style="padding: 6px 0; text-align: right; font-family: monospace; color: #334155;">${p.reference}</td>
+          </tr>
+          <tr>
+            <td style="padding: 6px 0; color: #64748b;">Date:</td>
+            <td style="padding: 6px 0; text-align: right; color: #334155;">${new Date().toLocaleDateString()}</td>
+          </tr>
+          <tr style="border-top: 1px solid #cbd5e1;">
+            <td style="padding: 10px 0 0 0; font-weight: 700; color: #0f2b5c;">Amount Paid:</td>
+            <td style="padding: 10px 0 0 0; text-align: right; font-size: 16px; font-weight: 800; color: #0f2b5c;">₦${amountNGN}</td>
+          </tr>
+        </table>
+      </div>
+      <p style="color: #334155; font-size: 14px;">You can view and access your purchased items in your Student Library at any time.</p>
+      <p style="color: #64748b; font-size: 13px; border-top: 1px solid #e2e8f0; padding-top: 1rem;">Rimostage Transactions</p>
+    </div>
+  `;
+}
+
+function generateReminderEmailHtml(sessionTitle, timeRemaining, scheduledTime, courseTitle) {
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 2rem; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <h2 style="color: #0f2b5c; margin-top: 0;">Class Reminder: ${timeRemaining} to Go</h2>
+      <p style="color: #334155; font-size: 15px; line-height: 1.6;">Your upcoming live session is starting soon.</p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.25rem; margin: 1.5rem 0;">
+        <h3 style="color: #0f2b5c; margin: 0 0 0.5rem 0;">${sessionTitle}</h3>
+        <p style="color: #64748b; font-size: 14px; margin: 0 0 0.5rem 0;">Course: ${courseTitle || 'Live Course'}</p>
+        <p style="color: #334155; font-size: 14px; font-weight: 600; margin: 0;">Scheduled for: ${scheduledTime}</p>
+      </div>
+      <div style="margin: 1.5rem 0;">
+        <a href="http://localhost:${PORT}/student-dashboard.html" style="background: #0f2b5c; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 20px; font-weight: 600; display: inline-block;">Open Student Dashboard</a>
+      </div>
+      <p style="color: #64748b; font-size: 12px; border-top: 1px solid #e2e8f0; padding-top: 1rem;">To turn off session reminders, visit Settings in your Student Dashboard.</p>
+    </div>
+  `;
+}
+
+function generateReplayReadyEmailHtml(sessionTitle, courseTitle) {
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 2rem; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <h2 style="color: #0f2b5c; margin-top: 0;">Replay Ready: ${sessionTitle}</h2>
+      <p style="color: #334155; font-size: 15px; line-height: 1.6;">The recording for your class in <strong>${courseTitle || 'your course'}</strong> has been processed and is now available for on-demand playback.</p>
+      <div style="margin: 1.5rem 0;">
+        <a href="http://localhost:${PORT}/student-dashboard.html" style="background: #0f2b5c; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 20px; font-weight: 600; display: inline-block;">Watch Replay Now</a>
+      </div>
+      <p style="color: #64748b; font-size: 13px; border-top: 1px solid #e2e8f0; padding-top: 1rem;">Rimostage On-Demand Playback</p>
+    </div>
+  `;
+}
+
+/**
+ * Automated Idempotent Reminder Dispatcher
+ */
+async function checkUpcomingClassReminders() {
+  if (!supabase) return;
+  try {
+    const now = new Date();
+    // 24h window: sessions scheduled between 23.5 and 24.5 hours from now
+    const start24h = new Date(now.getTime() + 23.5 * 60 * 60 * 1000).toISOString();
+    const end24h = new Date(now.getTime() + 24.5 * 60 * 60 * 1000).toISOString();
+
+    // 1h window: sessions scheduled between 45 and 75 minutes from now
+    const start1h = new Date(now.getTime() + 45 * 60 * 1000).toISOString();
+    const end1h = new Date(now.getTime() + 75 * 60 * 1000).toISOString();
+
+    const { data: sessions24h } = await supabase
+      .from('sessions')
+      .select('id, title, scheduled_at, course_id, courses(id, title)')
+      .gte('scheduled_at', start24h)
+      .lte('scheduled_at', end24h);
+
+    const { data: sessions1h } = await supabase
+      .from('sessions')
+      .select('id, title, scheduled_at, course_id, courses(id, title)')
+      .gte('scheduled_at', start1h)
+      .lte('scheduled_at', end1h);
+
+    for (const session of (sessions24h || [])) {
+      await dispatchSessionReminders(session, 'reminder_24h', '24 hours');
+    }
+    for (const session of (sessions1h || [])) {
+      await dispatchSessionReminders(session, 'reminder_1h', '1 hour');
+    }
+  } catch (err) {
+    console.error('Error in reminder scheduler:', err);
+  }
+}
+
+async function dispatchSessionReminders(session, templateName, timeLabel) {
+  try {
+    // Find students enrolled or with grant for this course/session whose reminder_emails_enabled = true
+    const { data: enrollments } = await supabase
+      .from('enrollments')
+      .select('student_id, profiles:student_id(email, full_name, reminder_emails_enabled)')
+      .eq('course_id', session.course_id);
+
+    const recipients = (enrollments || [])
+      .map(e => e.profiles)
+      .filter(p => p && p.email && p.reminder_emails_enabled !== false);
+
+    for (const recipient of recipients) {
+      await sendEmail({
+        to: recipient.email,
+        subject: `Class in ${timeLabel}: ${session.title}`,
+        templateName,
+        referenceId: `${session.id}_${templateName}`,
+        html: generateReminderEmailHtml(
+          session.title,
+          timeLabel,
+          new Date(session.scheduled_at).toLocaleString(),
+          session.courses?.title
+        )
+      });
+    }
+  } catch (err) {
+    console.error(`Error dispatching reminder ${templateName} for session ${session.id}:`, err);
+  }
+}
+
+// Start scheduler: initial check after 15s, then recurring every 15 minutes
+setTimeout(checkUpcomingClassReminders, 15000);
+setInterval(checkUpcomingClassReminders, 15 * 60 * 1000);
+
+/**
+ * System Diagnostic /health Endpoint
+ * GET /health
+ */
+app.get('/health', async (req, res) => {
+  let dbConnected = false;
+  let dbLatencyMs = null;
+
+  if (supabase) {
+    const t0 = Date.now();
+    try {
+      const { error } = await supabase.from('profiles').select('id').limit(1);
+      if (!error) {
+        dbConnected = true;
+        dbLatencyMs = Date.now() - t0;
+      }
+    } catch (e) {
+      dbConnected = false;
+    }
+  }
+
+  res.json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: {
+      connected: dbConnected,
+      latencyMs: dbLatencyMs
+    },
+    version: '1.0.0'
+  });
+});
+
+/**
+ * Replay & Lesson View Counter Increment
+ * POST /api/views/increment
+ */
+app.post('/api/views/increment', async (req, res) => {
+  try {
+    const { itemType, itemId } = req.body;
+    if (!itemType || !itemId || !['recording', 'course_video'].includes(itemType)) {
+      return res.status(400).json({ error: 'Valid itemType and itemId are required' });
+    }
+
+    if (supabase) {
+      const table = itemType === 'recording' ? 'recordings' : 'course_videos';
+      // Fetch current count and increment
+      const { data: row } = await supabase.from(table).select('view_count').eq('id', itemId).maybeSingle();
+      const current = (row?.view_count || 0) + 1;
+      await supabase.from(table).update({ view_count: current }).eq('id', itemId);
+      return res.json({ success: true, viewCount: current });
+    }
+
+    res.json({ success: true, viewCount: 1 });
+  } catch (err) {
+    console.error('Error incrementing view count:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Session Attendance & Recording Consent Endpoint
+ * POST /api/room/attendance
+ */
+app.post('/api/room/attendance', async (req, res) => {
+  try {
+    const { sessionId, userId, recordingConsentGiven } = req.body;
+    if (!sessionId || !userId) {
+      return res.status(400).json({ error: 'sessionId and userId are required' });
+    }
+
+    if (supabase) {
+      await supabase.from('session_attendance').upsert({
+        session_id: sessionId,
+        user_id: userId,
+        joined_at: new Date().toISOString(),
+        recording_consent_given: Boolean(recordingConsentGiven),
+        recording_consent_at: recordingConsentGiven ? new Date().toISOString() : null
+      }, { onConflict: 'session_id, user_id' });
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error recording attendance:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * User Notification Preferences Endpoints
+ * GET /api/user/preferences/:userId
+ * POST /api/user/preferences/:userId
+ */
+app.get('/api/user/preferences/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (!supabase) return res.json({ reminder_emails_enabled: true });
+
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('reminder_emails_enabled, marketing_emails_enabled')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error || !profile) {
+      return res.json({ reminder_emails_enabled: true, marketing_emails_enabled: true });
+    }
+
+    res.json(profile);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/user/preferences/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { reminder_emails_enabled, marketing_emails_enabled } = req.body;
+
+    if (supabase) {
+      await supabase.from('profiles').update({
+        reminder_emails_enabled: Boolean(reminder_emails_enabled),
+        marketing_emails_enabled: Boolean(marketing_emails_enabled),
+        updated_at: new Date().toISOString()
+      }).eq('id', userId);
+    }
+
+    res.json({ success: true, updated: { reminder_emails_enabled, marketing_emails_enabled } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Room Moderation Endpoints (Host Kick, Mute, Message Deletion, Links Toggle)
+ */
+app.post('/api/room/mute-participant', async (req, res) => {
+  try {
+    const { roomName, participantIdentity, muteTrackSid } = req.body;
+    if (livekitRoomService && roomName && participantIdentity && muteTrackSid) {
+      await livekitRoomService.mutePublishedTrack(roomName, participantIdentity, muteTrackSid, true);
+    }
+    res.json({ success: true, message: 'Participant track muted' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/room/remove-participant', async (req, res) => {
+  try {
+    const { roomName, participantIdentity } = req.body;
+    if (livekitRoomService && roomName && participantIdentity) {
+      await livekitRoomService.removeParticipant(roomName, participantIdentity);
+    }
+    res.json({ success: true, message: 'Participant removed from live stage' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/room/toggle-links', async (req, res) => {
+  try {
+    const { sessionId, linksAllowed } = req.body;
+    if (supabase && sessionId) {
+      await supabase.from('sessions').update({ links_allowed: Boolean(linksAllowed) }).eq('id', sessionId);
+    }
+    res.json({ success: true, linksAllowed: Boolean(linksAllowed) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/room/delete-message', async (req, res) => {
+  try {
+    const { messageId, hostId } = req.body;
+    if (supabase && messageId) {
+      await supabase.from('messages').update({ is_deleted: true, deleted_by: hostId || null }).eq('id', messageId);
+    }
+    res.json({ success: true, message: 'Message removed by host' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Beta Feedback & Invite System
+ */
+app.post('/api/feedback', async (req, res) => {
+  try {
+    const { userId, userEmail, category, rating, message, url } = req.body;
+    if (!message || !category) {
+      return res.status(400).json({ error: 'Message and category are required' });
+    }
+
+    if (supabase) {
+      await supabase.from('beta_feedback').insert({
+        user_id: userId || null,
+        user_email: userEmail || null,
+        category,
+        rating: rating || 5,
+        message,
+        url: url || null,
+        user_agent: req.headers['user-agent'] || null
+      });
+    }
+
+    res.json({ success: true, message: 'Thank you for your feedback!' });
+  } catch (err) {
+    console.error('Error submitting feedback:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/beta/verify-code', async (req, res) => {
+  try {
+    const { code } = req.body;
+    if (!code) return res.status(400).json({ valid: false, message: 'Invite code required' });
+
+    if (!supabase) {
+      const demoValid = ['RIMO-EARLY-BETA', 'FOUNDER-VIP-2026'].includes(code.trim().toUpperCase());
+      return res.json({ valid: demoValid });
+    }
+
+    const { data: invite } = await supabase
+      .from('beta_invites')
+      .select('*')
+      .eq('code', code.trim().toUpperCase())
+      .eq('active', true)
+      .maybeSingle();
+
+    if (!invite || (invite.max_uses && invite.used_count >= invite.max_uses)) {
+      return res.json({ valid: false, message: 'Invalid or expired beta invite code.' });
+    }
+
+    res.json({ valid: true, inviteId: invite.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/system/settings', async (req, res) => {
+  try {
+    if (!supabase) return res.json({ inviteOnlyMode: false });
+
+    const { data: setting } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'invite_only_mode')
+      .maybeSingle();
+
+    const inviteOnlyMode = setting?.value?.enabled === true;
+    res.json({ inviteOnlyMode });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * 5. Enhanced Host Analytics & Revenue Summary Endpoint
  * GET /api/host/revenue/:hostId
  */
 app.get('/api/host/revenue/:hostId', async (req, res) => {
@@ -916,10 +2628,21 @@ app.get('/api/host/revenue/:hostId', async (req, res) => {
     const { hostId } = req.params;
 
     if (!supabase) {
-      return res.json({ totalRevenueKobo: 0, totalSalesCount: 0, recentTransactions: [], breakdownByItem: [] });
+      return res.json({
+        totalRevenueKobo: 0,
+        totalRevenueNGN: '0.00',
+        totalSalesCount: 0,
+        totalAttendance: 0,
+        totalReplayViews: 0,
+        timeSeries: [],
+        sessionAttendance: [],
+        replayViews: [],
+        recentTransactions: [],
+        breakdownByItem: []
+      });
     }
 
-    // Fetch all courses owned by host to locate related payments
+    // 1. Fetch courses owned by host
     const { data: courses } = await supabase
       .from('courses')
       .select('id, title')
@@ -928,10 +2651,21 @@ app.get('/api/host/revenue/:hostId', async (req, res) => {
     const courseIds = (courses || []).map(c => c.id);
 
     if (courseIds.length === 0) {
-      return res.json({ totalRevenueKobo: 0, totalSalesCount: 0, recentTransactions: [], breakdownByItem: [] });
+      return res.json({
+        totalRevenueKobo: 0,
+        totalRevenueNGN: '0.00',
+        totalSalesCount: 0,
+        totalAttendance: 0,
+        totalReplayViews: 0,
+        timeSeries: [],
+        sessionAttendance: [],
+        replayViews: [],
+        recentTransactions: [],
+        breakdownByItem: []
+      });
     }
 
-    // Query payments associated with host's courses
+    // 2. Query transactions for host's courses
     const { data: payments, error } = await supabase
       .from('payments')
       .select('*, profiles:user_id(full_name, email)')
@@ -943,6 +2677,7 @@ app.get('/api/host/revenue/:hostId', async (req, res) => {
     let totalRevenueKobo = 0;
     let totalSalesCount = 0;
     const breakdownMap = {};
+    const dateMap = {};
 
     (payments || []).forEach(p => {
       if (p.status === 'success') {
@@ -956,20 +2691,109 @@ app.get('/api/host/revenue/:hostId', async (req, res) => {
         }
         breakdownMap[title].count += 1;
         breakdownMap[title].revenueKobo += kobo;
+
+        // Daily time-series aggregation
+        const dateKey = new Date(p.created_at).toISOString().slice(0, 10);
+        if (!dateMap[dateKey]) {
+          dateMap[dateKey] = { date: dateKey, revenueNGN: 0, count: 0 };
+        }
+        dateMap[dateKey].revenueNGN += (kobo / 100);
+        dateMap[dateKey].count += 1;
       }
     });
+
+    // 3. Query Session Attendance counts
+    let sessionAttendanceList = [];
+    let totalAttendance = 0;
+    try {
+      const { data: sessions } = await supabase
+        .from('sessions')
+        .select('id, title, scheduled_at, session_attendance(id)')
+        .in('course_id', courseIds);
+
+      sessionAttendanceList = (sessions || []).map(s => {
+        const count = s.session_attendance?.length || 0;
+        totalAttendance += count;
+        return {
+          id: s.id,
+          title: s.title,
+          scheduled_at: s.scheduled_at,
+          attendees: count
+        };
+      });
+    } catch (attErr) {
+      console.warn('Attendance query notice:', attErr.message);
+    }
+
+    // 4. Query Replays & Video Lesson Views
+    let replayViewsList = [];
+    let totalReplayViews = 0;
+    try {
+      const { data: recordings } = await supabase
+        .from('recordings')
+        .select('id, title, view_count, sessions!inner(course_id)')
+        .in('sessions.course_id', courseIds);
+
+      (recordings || []).forEach(r => {
+        const count = r.view_count || 0;
+        totalReplayViews += count;
+        replayViewsList.push({
+          id: r.id,
+          title: r.title || 'Live Replay',
+          views: count,
+          type: 'replay'
+        });
+      });
+
+      const { data: videos } = await supabase
+        .from('course_videos')
+        .select('id, title, view_count, course_id')
+        .in('course_id', courseIds);
+
+      (videos || []).forEach(v => {
+        const count = v.view_count || 0;
+        totalReplayViews += count;
+        replayViewsList.push({
+          id: v.id,
+          title: v.title || 'Lesson Video',
+          views: count,
+          type: 'video'
+        });
+      });
+    } catch (viewErr) {
+      console.warn('Views query notice:', viewErr.message);
+    }
+
+    // Build sorted time-series array (last 14 days if sparse)
+    const timeSeries = Object.values(dateMap).sort((a, b) => a.date.localeCompare(b.date));
 
     res.json({
       totalRevenueKobo,
       totalRevenueNGN: (totalRevenueKobo / 100).toFixed(2),
       totalSalesCount,
+      totalAttendance,
+      totalReplayViews,
+      timeSeries,
+      sessionAttendance: sessionAttendanceList,
+      replayViews: replayViewsList,
       recentTransactions: payments || [],
       breakdownByItem: Object.values(breakdownMap)
     });
   } catch (err) {
-    console.error('Error fetching host revenue:', err);
+    console.error('Error fetching host analytics:', err);
     res.status(500).json({ error: err.message });
   }
+});
+
+/**
+ * Client Error Reporting Endpoint
+ * POST /api/log-client-error
+ */
+app.post('/api/log-client-error', (req, res) => {
+  const { message, source, lineno, colno, stack, url } = req.body || {};
+  console.error(`[Frontend Error Telemetry] ${message} | Source: ${source}:${lineno}:${colno} | URL: ${url}`);
+  if (stack) console.error(`Stack: ${stack}`);
+  res.json({ received: true });
 });
 
 // Fallback route for SPA
@@ -978,6 +2802,17 @@ app.get('*', (req, res, next) => {
     return next();
   }
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Explicit JSON 404 handler for all unhandled /api/* routes (never return HTML for API requests)
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
+});
+
+// JSON error handler for any unhandled /api errors
+app.use('/api', (err, req, res, next) => {
+  console.error('[API Unhandled Error]', err);
+  res.status(err.status || 500).json({ error: err.message || 'Internal Server Error' });
 });
 
 app.listen(PORT, () => {

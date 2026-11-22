@@ -75,14 +75,20 @@
   </style>
 </head>
 <body>
-  <header class="navbar">
-    <a href="index.html" class="brand" title="Rimostage">
-      <img src="logo.png" alt="Rimostage">
-    </a>
-  </header>
+  <div class="navbar-floating-wrapper">
+    <header class="navbar" style="max-width: 600px;">
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage">
+      </a>
+      <div style="font-size: 0.85rem; color: var(--text-secondary);">
+        <a href="index.html" style="color: var(--blue-primary); font-weight: 600;">&larr; Back to Home</a>
+      </div>
+    </header>
+  </div>
 
-  <div class="container">
-    <div class="auth-card">
+  <div class="auth-geometric-wrapper">
+    <div class="auth-geometric-backdrop"></div>
+    <div class="auth-card" style="position: relative; z-index: 2; width: 100%; margin: 0 auto; box-shadow: 0 20px 45px rgba(5, 13, 33, 0.25);">
       <div class="auth-tabs">
         <button id="tab-login-btn" class="auth-tab active" type="button">Sign In</button>
         <button id="tab-signup-btn" class="auth-tab" type="button">Create Account</button>
@@ -130,12 +136,44 @@
 
         <div class="form-group">
           <label class="form-label" for="signup-email">Email Address</label>
-          <input type="email" id="signup-email" class="form-control" required placeholder="you@example.com">
+          <input type="email" id="signup-email" class="form-control" required placeholder="you@gmail.com or you@yahoo.com">
+          <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Only @gmail and @yahoo addresses are allowed.</div>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="signup-password">Password</label>
-          <input type="password" id="signup-password" class="form-control" required minlength="6" placeholder="Min. 6 characters">
+          <input type="password" id="signup-password" class="form-control" required minlength="8" placeholder="At least 8 characters">
+          
+          <!-- Live Password Strength Checklist -->
+          <div class="password-requirements" id="password-requirements" style="margin-top: 0.5rem; font-size: 0.78rem; display: flex; flex-direction: column; gap: 0.25rem; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.65rem 0.85rem;">
+            <div class="pwd-req-item" id="req-len" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
+              <span class="pwd-req-icon" id="icon-len">&bull;</span>
+              <span>At least 8 characters</span>
+            </div>
+            <div class="pwd-req-item" id="req-upper" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
+              <span class="pwd-req-icon" id="icon-upper">&bull;</span>
+              <span>At least 1 uppercase letter (A-Z)</span>
+            </div>
+            <div class="pwd-req-item" id="req-lower" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
+              <span class="pwd-req-icon" id="icon-lower">&bull;</span>
+              <span>At least 1 lowercase letter (a-z)</span>
+            </div>
+            <div class="pwd-req-item" id="req-num" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
+              <span class="pwd-req-icon" id="icon-num">&bull;</span>
+              <span>At least 1 number (0-9)</span>
+            </div>
+            <div class="pwd-req-item" id="req-special" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
+              <span class="pwd-req-icon" id="icon-special">&bull;</span>
+              <span>At least 1 special character (!@#$%^&*)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Invite-Only Beta Code Field -->
+        <div class="form-group" id="invite-code-group" style="display: none;">
+          <label class="form-label" for="signup-invite-code">Beta Invite Code</label>
+          <input type="text" id="signup-invite-code" class="form-control" placeholder="e.g. RIMO-EARLY-BETA" style="text-transform: uppercase;">
+          <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Registration is currently invite-only during private beta testing.</div>
         </div>
 
         <button type="submit" id="signup-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
@@ -146,10 +184,20 @@
   </div>
 
   <script type="module">
-    import { signIn, signUp, redirectIfAuthenticated } from './js/auth.js';
+    import { signIn, signUp, isAllowedEmailDomain, validateStrongPassword, redirectIfAuthenticated } from './js/auth.js';
+    import { getSupabase } from './js/supabase.js';
 
-    // If already logged in, redirect right away
-    redirectIfAuthenticated();
+    // Clear active session when visiting or returning to login page via back button
+    // This guarantees that clicking the forward button from here cannot re-enter the dashboard
+    async function revokeSessionOnLoginPage() {
+      try {
+        const sb = await getSupabase();
+        await sb.auth.signOut().catch(() => {});
+        sessionStorage.removeItem('rimostage_redirect_after_login');
+      } catch (_) {}
+    }
+    revokeSessionOnLoginPage();
+    window.addEventListener('pageshow', revokeSessionOnLoginPage);
 
     const tabLoginBtn = document.getElementById('tab-login-btn');
     const tabSignupBtn = document.getElementById('tab-signup-btn');
@@ -160,8 +208,47 @@
     const roleStudentBox = document.getElementById('role-box-student');
     const roleHostBox = document.getElementById('role-box-host');
 
+    // Real-time password strength checklist
+    const signupPasswordInput = document.getElementById('signup-password');
+    const reqLen = document.getElementById('req-len');
+    const reqUpper = document.getElementById('req-upper');
+    const reqLower = document.getElementById('req-lower');
+    const reqNum = document.getElementById('req-num');
+    const reqSpecial = document.getElementById('req-special');
+
+    const iconLen = document.getElementById('icon-len');
+    const iconUpper = document.getElementById('icon-upper');
+    const iconLower = document.getElementById('icon-lower');
+    const iconNum = document.getElementById('icon-num');
+    const iconSpecial = document.getElementById('icon-special');
+
+    function updateReqUI(el, iconEl, isMet) {
+      if (isMet) {
+        el.style.color = '#059669';
+        iconEl.innerHTML = '&#10003;';
+        iconEl.style.fontWeight = 'bold';
+      } else {
+        el.style.color = '#64748b';
+        iconEl.innerHTML = '&bull;';
+        iconEl.style.fontWeight = 'normal';
+      }
+    }
+
+    signupPasswordInput?.addEventListener('input', () => {
+      const val = signupPasswordInput.value;
+      updateReqUI(reqLen, iconLen, val.length >= 8);
+      updateReqUI(reqUpper, iconUpper, /[A-Z]/.test(val));
+      updateReqUI(reqLower, iconLower, /[a-z]/.test(val));
+      updateReqUI(reqNum, iconNum, /[0-9]/.test(val));
+      updateReqUI(reqSpecial, iconSpecial, /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`]/.test(val));
+    });
+
     function showError(msg) {
-      authAlert.textContent = msg;
+      let cleanMsg = msg || 'An error occurred. Please try again.';
+      if (typeof cleanMsg === 'string' && (cleanMsg.includes('<!DOCTYPE') || cleanMsg.includes('Unexpected token'))) {
+        cleanMsg = 'Cannot reach backend server. Please make sure the app is opened at http://localhost:3030.';
+      }
+      authAlert.textContent = cleanMsg;
       authAlert.style.display = 'block';
     }
     function hideError() {
@@ -217,6 +304,23 @@
     }
     updateRoleBoxes();
 
+    let isInviteOnly = false;
+    const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+    fetch(`${apiBase}/api/system/settings`)
+      .then(res => {
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) return res.json();
+        return {};
+      })
+      .then(data => {
+        if (data && data.inviteOnlyMode) {
+          isInviteOnly = true;
+          const group = document.getElementById('invite-code-group');
+          if (group) group.style.display = 'block';
+        }
+      })
+      .catch(() => {});
+
     // Sign In handler
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -252,14 +356,66 @@
       const password = document.getElementById('signup-password').value;
       const role = document.querySelector('input[name="signup-role"]:checked').value;
 
+      // 1. Email domain check (@gmail and @yahoo only)
+      if (!isAllowedEmailDomain(email)) {
+        showError('Only @gmail and @yahoo email accounts are permitted on Rimostage.');
+        btn.disabled = false;
+        btn.textContent = 'Create Rimostage Account';
+        return;
+      }
+
+      // 2. Strong password check (8+ chars, uppercase, lowercase, number, special char)
+      const pwdCheck = validateStrongPassword(password);
+      if (!pwdCheck.valid) {
+        showError(pwdCheck.message);
+        btn.disabled = false;
+        btn.textContent = 'Create Rimostage Account';
+        return;
+      }
+
+      if (isInviteOnly) {
+        const code = document.getElementById('signup-invite-code')?.value.trim();
+        if (!code) {
+          showError('A beta invite code is required to register during private beta.');
+          btn.disabled = false;
+          btn.textContent = 'Create Rimostage Account';
+          return;
+        }
+
+        try {
+          const verifyRes = await fetch(`${apiBase}/api/beta/verify-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code })
+          });
+          const ct = verifyRes.headers.get('content-type') || '';
+          const verifyData = (verifyRes.ok && ct.includes('application/json')) ? await verifyRes.json() : { valid: false };
+          if (!verifyData.valid) {
+            showError(verifyData.message || 'Invalid or expired beta invite code.');
+            btn.disabled = false;
+            btn.textContent = 'Create Rimostage Account';
+            return;
+          }
+        } catch (vErr) {
+          showError('Could not verify invite code. Please try again.');
+          btn.disabled = false;
+          btn.textContent = 'Create Rimostage Account';
+          return;
+        }
+      }
+
       try {
-        await signUp({ email, password, full_name: name, role });
-        // Attempt sign in immediately if signup succeeded without email confirmation required
+        const result = await signUp({ email, password, full_name: name, role });
+        if (result?.session) {
+          await redirectIfAuthenticated();
+          return;
+        }
+
         try {
           await signIn({ email, password });
           await redirectIfAuthenticated();
         } catch {
-          alert('Account created! Please check your email for confirmation or sign in.');
+          showError('Account created! If email confirmation is required, please check your inbox before signing in.');
           setTab('login');
         }
       } catch (err) {
@@ -270,5 +426,16 @@
       }
     });
   </script>
+
+  <footer style="margin-top: 3rem; padding: 2rem 1rem; text-align: center; font-size: 0.85rem; color: var(--text-muted); border-top: 1px solid var(--border-color);">
+    <div style="display: flex; justify-content: center; gap: 1.5rem; margin-bottom: 0.5rem;">
+      <a href="terms.html" style="color: var(--text-muted); text-decoration: none;">Terms of Service</a>
+      <a href="privacy.html" style="color: var(--text-muted); text-decoration: none;">Privacy Policy</a>
+      <a href="refund.html" style="color: var(--text-muted); text-decoration: none;">Refund Policy</a>
+    </div>
+    <div>&copy; 2026 Rimostage. All rights reserved.</div>
+  </footer>
+
+  <script src="js/cookie-consent.js"></script>
 </body>
 </html>

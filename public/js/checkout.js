@@ -3,7 +3,7 @@
  * Handles payment initialization, server-side pricing, and free enrollments
  */
 
-import { getSupabase } from './supabase.js';
+import { getSupabase, apiFetch } from './supabase.js';
 
 /**
  * Format integer kobo amount into Nigerian Naira display string
@@ -54,7 +54,7 @@ export async function initiateCheckout({ itemType, itemId, itemTitle, onSuccess 
 
     const callbackUrl = window.location.origin + '/checkout-callback.html';
 
-    const res = await fetch('/api/payments/initialize', {
+    const { res, data } = await apiFetch('/api/payments/initialize', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -67,8 +67,6 @@ export async function initiateCheckout({ itemType, itemId, itemTitle, onSuccess 
         redirectUrl: callbackUrl
       })
     });
-
-    const data = await res.json();
 
     if (!res.ok) {
       throw new Error(data.error || 'Failed to initialize payment');

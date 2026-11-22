@@ -2,7 +2,7 @@
  * Pre-recorded Course Videos Manager
  * Handles Mux Direct Upload with progress bar, lesson grouping, and ordering
  */
-import { getSupabase } from './supabase.js';
+import { getSupabase, apiFetch } from './supabase.js';
 
 let currentHostId = null;
 let currentCourses = [];
@@ -18,7 +18,9 @@ export async function loadCourseVideos() {
   const container = document.getElementById('course-videos-container');
   if (!container) return;
 
-  container.innerHTML = '<div style="color: var(--text-muted);">Loading course videos...</div>';
+  container.innerHTML = `
+    <div class="skeleton-card"><div class="skeleton skeleton-title"></div><div class="skeleton skeleton-line"></div></div>
+  `;
 
   try {
     const sb = await getSupabase();
@@ -29,14 +31,19 @@ export async function loadCourseVideos() {
       .order('position', { ascending: true });
 
     if (error) {
-      container.innerHTML = `<div class="alert alert-error">Failed to load videos: ${error.message}</div>`;
+      container.innerHTML = `<div class="alert alert-error">Failed to load videos: ${escapeHtml(error.message)}</div>`;
       return;
     }
 
     if (!videos || videos.length === 0) {
       container.innerHTML = `
-        <div style="grid-column: 1 / -1; padding: 2rem; background: var(--bg-surface); border: 1px dashed var(--border-color); border-radius: var(--radius-lg); text-align: center; color: var(--text-muted);">
-          No pre-recorded course lessons uploaded yet. Click "+ Upload Lesson Video" to add your first lesson.
+        <div class="empty-state">
+          <div class="empty-state-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
+          </div>
+          <div class="empty-state-title">No pre-recorded lessons uploaded</div>
+          <div class="empty-state-desc">Upload video lessons for student on-demand learning, organized by course module.</div>
+          <button class="btn btn-secondary btn-sm" onclick="window.openUploadVideoModal()">+ Upload Lesson Video</button>
         </div>
       `;
       return;
@@ -225,6 +232,20 @@ function setupUploadModalHandlers() {
       return;
     }
 
+    // Type and Size Checks (Security Hardening)
+    const validExtensions = /\.(mp4|webm|mov|mkv|ogg)$/i;
+    const isVideoMime = file.type.startsWith('video/') || validExtensions.test(file.name);
+    if (!isVideoMime) {
+      alert('Invalid file format. Please select an MP4, WebM, MOV, or MKV video.');
+      return;
+    }
+
+    const maxSizeBytes = 2 * 1024 * 1024 * 1024; // 2GB Max Limit
+    if (file.size > maxSizeBytes) {
+      alert('The selected video file exceeds the maximum allowed limit of 2GB.');
+      return;
+    }
+
     const courseId = document.getElementById('video-course-id').value;
     const title = document.getElementById('video-title').value.trim();
     const description = document.getElementById('video-desc').value.trim();
@@ -239,13 +260,13 @@ function setupUploadModalHandlers() {
 
     try {
       // 1. Get authenticated direct upload URL from server.js
-      const uploadInitRes = await fetch('/api/mux/direct-upload', {
+      const { res: uploadInitRes, data } = await apiFetch('/api/mux/direct-upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ courseId, title, lessonNumber })
       });
 
-      const { uploadUrl, uploadId, error } = await uploadInitRes.json();
+      const { uploadUrl, uploadId, error } = data || {};
       if (!uploadInitRes.ok || !uploadUrl) {
         throw new Error(error || 'Failed to initialize direct upload');
       }

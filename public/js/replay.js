@@ -2,7 +2,7 @@
  * Replay & Course Video Player Controller
  * Integrates Mux Player with signed JWT playback tokens, archived chat, and course notes.
  */
-import { getCurrentUser, getSupabase } from './supabase.js';
+import { getCurrentUser, getSupabase, apiFetch } from './supabase.js';
 import { protectPage } from './auth.js';
 import { initiateCheckout } from './checkout.js';
 
@@ -76,6 +76,13 @@ async function loadRecording(recordingId) {
     // Initialize Mux Player with signed playback token
     await initializeMuxPlayer(rec.mux_playback_id, { recordingId: rec.id });
 
+    // Track replay view count (Phase 5)
+    apiFetch('/api/views/increment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemType: 'recording', itemId: rec.id })
+    }).catch(e => console.warn('View increment notice:', e.message));
+
     // Load session chat & course notes
     if (session?.id) {
       await loadSessionChat(session.id);
@@ -120,6 +127,13 @@ async function loadCourseVideo(videoId) {
     // Initialize Mux Player
     await initializeMuxPlayer(video.mux_playback_id, { videoId: video.id });
 
+    // Track course video view count (Phase 5)
+    apiFetch('/api/views/increment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemType: 'course_video', itemId: video.id })
+    }).catch(e => console.warn('View increment notice:', e.message));
+
     // Pre-recorded lessons do not have live chat, so show note
     const chatContainer = document.getElementById('replay-chat-container');
     if (chatContainer) {
@@ -159,7 +173,7 @@ async function initializeMuxPlayer(playbackId, { recordingId, videoId }) {
     const isHost = currentUser.profile?.role === 'host';
 
     // 1. Request signed playback token from server.js
-    const tokenRes = await fetch('/api/mux/playback-token', {
+    const { res: tokenRes, data: tokenData } = await apiFetch('/api/mux/playback-token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -170,8 +184,6 @@ async function initializeMuxPlayer(playbackId, { recordingId, videoId }) {
         isHost
       })
     });
-
-    const tokenData = await tokenRes.json();
 
     // Phase 4: Handle 403 Forbidden / Payment Required
     if (tokenRes.status === 403 || tokenData.code === 'PAYMENT_REQUIRED') {

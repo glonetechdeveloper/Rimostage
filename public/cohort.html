@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cohort & Inner Circle — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <!-- Floating Navbar -->
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="index.html" class="brand" title="Rimostage">
+        <img src="logo.png" alt="Rimostage">
+      </a>
+      <nav class="nav-links">
+        <a href="student-dashboard.html#cohorts" class="btn btn-secondary btn-sm">&larr; Back to Dashboard</a>
+        <div id="nav-user">
+          <!-- Rendered by auth.js -->
+        </div>
+      </nav>
+    </header>
+  </div>
+
+  <!-- Hero Header -->
+  <section class="page-header-geometric" style="padding-top: 6.5rem; padding-bottom: 2.5rem; margin-bottom: 1.5rem;">
+    <div class="container">
+      <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap;" id="cohort-badge-bar">
+        <span class="badge-role" id="badge-category" style="background: rgba(255,255,255,0.15); color: #fff; font-size: 0.75rem; text-transform: uppercase;">Cohort</span>
+        <span class="badge-role" id="badge-cadence" style="background: rgba(147, 197, 253, 0.2); color: #93c5fd; font-size: 0.75rem;">Monthly</span>
+        <span class="badge-role" id="badge-privacy" style="background: rgba(255,255,255,0.1); color: #e2e8f0; font-size: 0.75rem; display: none;">Private</span>
+      </div>
+
+      <h1 id="cohort-title" style="font-size: 2.2rem; font-weight: 800; color: #ffffff; margin-bottom: 0.5rem; line-height: 1.2;">
+        Loading Program...
+      </h1>
+
+      <p id="cohort-desc" style="color: #cbd5e1; font-size: 1rem; max-width: 800px; margin-bottom: 1.25rem; line-height: 1.5;">
+        Please wait while we load this cohort details.
+      </p>
+
+      <!-- Host & Quick Meta Details -->
+      <div style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; color: #e2e8f0; font-size: 0.88rem;" id="cohort-meta-row">
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <div class="user-avatar" id="host-avatar" style="width: 32px; height: 32px; font-size: 0.8rem; background: #163a75; color: #fff;">H</div>
+          <div>
+            <div style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Facilitator</div>
+            <div id="host-name" style="font-weight: 600; color: #ffffff;">Instructor</div>
+          </div>
+        </div>
+
+        <div style="border-left: 1px solid rgba(255,255,255,0.15); padding-left: 1.25rem;">
+          <div style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Duration</div>
+          <div id="cohort-duration" style="font-weight: 600; color: #ffffff;">4 Weeks</div>
+        </div>
+
+        <div style="border-left: 1px solid rgba(255,255,255,0.15); padding-left: 1.25rem;">
+          <div style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Capacity</div>
+          <div id="cohort-capacity" style="font-weight: 600; color: #ffffff;">0 / 50 Enrolled</div>
+        </div>
+
+        <div style="border-left: 1px solid rgba(255,255,255,0.15); padding-left: 1.25rem;">
+          <div style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Pricing / Cadence</div>
+          <div id="cohort-price" style="font-weight: 700; color: #6ee7b7; font-size: 1.05rem;">FREE</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Container -->
+  <main class="container" style="padding-bottom: 4rem;">
+    <!-- Alert Banner -->
+    <div id="cohort-alert" class="alert alert-error" style="display: none; margin-bottom: 1.5rem;"></div>
+
+    <!-- CTA & Status Action Card -->
+    <div class="card" id="cohort-action-card" style="margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-left: 4px solid var(--blue-primary); background: #ffffff;">
+      <div>
+        <div id="user-status-heading" style="font-size: 1.1rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.2rem;">
+          Join this Program
+        </div>
+        <div id="user-status-desc" style="font-size: 0.88rem; color: var(--text-secondary);">
+          Enroll now to get access to recurring live stages, resources, and community announcements.
+        </div>
+      </div>
+      <div id="action-buttons-container" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+        <!-- Injected dynamically by cohort.js -->
+        <button id="btn-enroll" class="btn btn-primary">Enroll Now</button>
+      </div>
+    </div>
+
+    <!-- Host Management Section (Visible Only to Cohort Host) -->
+    <div id="host-management-panel" style="display: none; margin-bottom: 2.5rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+        <div>
+          <h2 style="font-size: 1.35rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">
+            Host Administration Suite
+          </h2>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); margin: 0;">
+            Manage members, review paid enrollments, invite waitlisted members, and launch live cohort stages.
+          </p>
+        </div>
+        <div style="display: flex; gap: 0.5rem;">
+          <button id="btn-host-launch-stage" class="btn btn-primary btn-sm">
+            Launch Cohort Live Stage
+          </button>
+          <button id="btn-host-schedule-stage" class="btn btn-secondary btn-sm" onclick="window.openScheduleCohortModal()">
+            + Schedule Session
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 Stat Metric Cards -->
+      <div class="analytics-grid" style="margin-bottom: 1.5rem;">
+        <div class="analytics-card">
+          <div class="analytics-card-title">Enrolled Members</div>
+          <div class="analytics-card-value" id="stat-active-members">0</div>
+          <div class="analytics-card-sub" id="stat-active-capacity">Limit: 50</div>
+        </div>
+
+        <div class="analytics-card">
+          <div class="analytics-card-title">Paid Members</div>
+          <div class="analytics-card-value" id="stat-paid-members">0</div>
+          <div class="analytics-card-sub" id="stat-total-revenue">₦0 Total Revenue</div>
+        </div>
+
+        <div class="analytics-card">
+          <div class="analytics-card-title">Next-Cycle Waitlist</div>
+          <div class="analytics-card-value" id="stat-waitlist-count">0</div>
+          <div class="analytics-card-sub">Waiting for next period</div>
+        </div>
+
+        <div class="analytics-card">
+          <div class="analytics-card-title">Live Stages Held</div>
+          <div class="analytics-card-value" id="stat-sessions-count">0</div>
+          <div class="analytics-card-sub">Interactive rooms</div>
+        </div>
+      </div>
+
+      <!-- Host Tabs -->
+      <div class="auth-tabs" style="max-width: 100%; margin-bottom: 1rem;">
+        <button class="auth-tab active" id="tab-members-btn" type="button">Enrolled Members (<span id="count-members-tab">0</span>)</button>
+        <button class="auth-tab" id="tab-waitlist-btn" type="button">Next-Cycle Waitlist (<span id="count-waitlist-tab">0</span>)</button>
+        <button class="auth-tab" id="tab-sessions-btn" type="button">Scheduled Live Stages</button>
+        <button class="auth-tab" id="tab-announcements-btn" type="button">Announcements & Feed</button>
+      </div>
+
+      <!-- Tab Content: Active Members -->
+      <div id="host-tab-members" class="card" style="padding: 1.25rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 700; margin: 0;">Enrolled Members Roster</h3>
+          <span style="font-size: 0.8rem; color: var(--text-muted);">Real-time payment & enrollment status</span>
+        </div>
+        <div style="overflow-x: auto;">
+          <table class="data-table" style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
+            <thead>
+              <tr style="border-bottom: 2px solid var(--border-color); text-align: left; color: var(--text-secondary);">
+                <th style="padding: 0.65rem 0.75rem;">Member</th>
+                <th style="padding: 0.65rem 0.75rem;">Email</th>
+                <th style="padding: 0.65rem 0.75rem;">Status</th>
+                <th style="padding: 0.65rem 0.75rem;">Paid Amount</th>
+                <th style="padding: 0.65rem 0.75rem;">Enrolled Date</th>
+              </tr>
+            </thead>
+            <tbody id="table-members-body">
+              <tr>
+                <td colspan="5" style="padding: 1.5rem; text-align: center; color: var(--text-muted);">
+                  No members have enrolled yet.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab Content: Waitlist -->
+      <div id="host-tab-waitlist" class="card" style="display: none; padding: 1.25rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+          <div>
+            <h3 style="font-size: 1.1rem; font-weight: 700; margin: 0;">Next Period Waitlist</h3>
+            <p style="font-size: 0.8rem; color: var(--text-secondary); margin: 0.2rem 0 0 0;">
+              People who signed up for the next monthly batch or waitlist. You can admit them directly.
+            </p>
+          </div>
+        </div>
+        <div style="overflow-x: auto;">
+          <table class="data-table" style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
+            <thead>
+              <tr style="border-bottom: 2px solid var(--border-color); text-align: left; color: var(--text-secondary);">
+                <th style="padding: 0.65rem 0.75rem;">Applicant</th>
+                <th style="padding: 0.65rem 0.75rem;">Email</th>
+                <th style="padding: 0.65rem 0.75rem;">Status</th>
+                <th style="padding: 0.65rem 0.75rem;">Joined Waitlist</th>
+                <th style="padding: 0.65rem 0.75rem; text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="table-waitlist-body">
+              <tr>
+                <td colspan="5" style="padding: 1.5rem; text-align: center; color: var(--text-muted);">
+                  Waitlist is currently empty.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab Content: Live Sessions -->
+      <div id="host-tab-sessions" class="card" style="display: none; padding: 1.25rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 700; margin: 0;">Scheduled Cohort Stages</h3>
+          <button class="btn btn-secondary btn-sm" onclick="window.openScheduleCohortModal()">+ Schedule Stage</button>
+        </div>
+        <div id="host-sessions-list" style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <div style="color: var(--text-muted); text-align: center; padding: 1.5rem;">
+            No live stages scheduled yet. Click "+ Schedule Stage" to set up your next live call.
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Content: Announcements -->
+      <div id="host-tab-announcements" class="card" style="display: none; padding: 1.25rem;">
+        <div style="margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1.25rem;">
+          <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.5rem;">Post Announcement to Members</h3>
+          <form id="form-cohort-announcement">
+            <div class="form-group" style="margin-bottom: 0.75rem;">
+              <input type="text" id="announcement-title" class="form-control" placeholder="Announcement subject (e.g. Schedule Update, Week 2 Handout)" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0.75rem;">
+              <textarea id="announcement-content" class="form-control" rows="3" placeholder="Share resources, call reminders, or class updates..." required></textarea>
+            </div>
+            <button type="submit" id="btn-post-announcement" class="btn btn-primary btn-sm">Post to Cohort Feed</button>
+          </form>
+        </div>
+
+        <h4 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.75rem;">Broadcast History</h4>
+        <div id="host-announcements-list" style="display: flex; flex-direction: column; gap: 0.75rem;">
+          <div style="color: var(--text-muted); text-align: center; padding: 1rem;">No announcements posted yet.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Student & Public View Section -->
+    <div class="dashboard-two-column" style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+      <!-- Left Column: Overview, Schedule & Community Feed -->
+      <div>
+        <!-- Program Description & Outcomes -->
+        <div class="card" style="margin-bottom: 1.5rem;">
+          <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.75rem;">
+            About this Program
+          </h2>
+          <div id="cohort-long-desc" style="color: var(--text-primary); font-size: 0.95rem; line-height: 1.6; white-space: pre-wrap;">
+            Loading program curriculum...
+          </div>
+        </div>
+
+        <!-- Live Cohort Stage Schedule -->
+        <div class="card" style="margin-bottom: 1.5rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--navy-dark); margin: 0;">
+              Live Interactive Stages
+            </h2>
+            <span class="badge-role badge-student" style="font-size: 0.7rem;">WEBRTC STAGE</span>
+          </div>
+          <div id="public-sessions-container">
+            <div style="color: var(--text-muted); padding: 1rem; text-align: center;">
+              Loading scheduled cohort stages...
+            </div>
+          </div>
+        </div>
+
+        <!-- Community Broadcasts & Updates -->
+        <div class="card">
+          <h2 style="font-size: 1.25rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 1rem;">
+            Cohort Updates & Announcements
+          </h2>
+          <div id="public-announcements-container">
+            <div style="color: var(--text-muted); padding: 1rem; text-align: center;">
+              No announcements published yet.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Host Card & Peer Roster -->
+      <div>
+        <!-- Facilitator Card -->
+        <div class="card" style="margin-bottom: 1.5rem; text-align: center;">
+          <div class="user-avatar" id="sidebar-host-avatar" style="width: 64px; height: 64px; font-size: 1.5rem; margin: 0 auto 0.75rem auto; background: var(--blue-primary); color: #fff;">
+            H
+          </div>
+          <h3 id="sidebar-host-name" style="font-size: 1.15rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.2rem;">
+            Instructor
+          </h3>
+          <div class="badge-role badge-host" style="display: inline-block; margin-bottom: 0.75rem;">Host & Facilitator</div>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+            Leading this interactive cohort on Rimostage. Live stages with WebRTC audio-only fallback and real-time overlays.
+          </p>
+        </div>
+
+        <!-- Peer Members Card -->
+        <div class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+            <h3 style="font-size: 1rem; font-weight: 700; margin: 0;">Enrolled Peers</h3>
+            <span id="sidebar-member-count" class="badge-role" style="background: var(--blue-subtle); color: var(--blue-primary); font-size: 0.7rem;">0 Members</span>
+          </div>
+          <div id="peers-list" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 320px; overflow-y: auto;">
+            <div style="font-size: 0.82rem; color: var(--text-muted); text-align: center; padding: 1rem;">
+              Be the first to enroll!
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal: Schedule Live Cohort Stage -->
+  <div class="modal" id="modal-schedule-cohort-stage">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Schedule Live Cohort Stage</h3>
+        <button class="modal-close" onclick="window.closeScheduleCohortModal()">&times;</button>
+      </div>
+      <form id="form-schedule-cohort-stage">
+        <div class="form-group">
+          <label class="form-label" for="cohort-stage-title">Session Topic / Title</label>
+          <input type="text" id="cohort-stage-title" class="form-control" placeholder="e.g. Week 1 Live Masterclass & Q&A" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cohort-stage-time">Date & Time</label>
+          <input type="datetime-local" id="cohort-stage-time" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cohort-stage-duration">Duration (Minutes)</label>
+          <input type="number" id="cohort-stage-duration" class="form-control" value="60" min="15" max="240">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeScheduleCohortModal()">Cancel</button>
+          <button type="submit" id="btn-submit-cohort-stage" class="btn btn-primary btn-sm">Save & Announce</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Passkey Prompt (if private) -->
+  <div class="modal" id="modal-cohort-passkey">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Private Program Passkey</h3>
+        <button class="modal-close" onclick="window.closePasskeyModal()">&times;</button>
+      </div>
+      <div style="padding: 1rem 0;">
+        <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 1rem;">
+          This cohort is private. Please enter the invitation passkey provided by the host.
+        </p>
+        <div class="form-group">
+          <label class="form-label" for="input-cohort-passkey">Access Passkey</label>
+          <input type="password" id="input-cohort-passkey" class="form-control" placeholder="Enter passkey">
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.closePasskeyModal()">Cancel</button>
+        <button type="button" id="btn-confirm-passkey" class="btn btn-primary btn-sm">Verify & Join</button>
+      </div>
+    </div>
+  </div>
+
+  <footer style="margin-top: 3rem; padding: 2rem 1rem; text-align: center; font-size: 0.85rem; color: var(--text-muted); border-top: 1px solid var(--border-color);">
+    <div style="display: flex; justify-content: center; gap: 1.5rem; margin-bottom: 0.5rem;">
+      <a href="terms.html" style="color: var(--text-muted); text-decoration: none;">Terms of Service</a>
+      <a href="privacy.html" style="color: var(--text-muted); text-decoration: none;">Privacy Policy</a>
+      <a href="refund.html" style="color: var(--text-muted); text-decoration: none;">Refund Policy</a>
+    </div>
+    <div>&copy; 2026 Rimostage. All rights reserved.</div>
+  </footer>
+
+  <script src="js/cookie-consent.js"></script>
+  <script type="module" src="js/feedback.js"></script>
+  <script type="module">
+    import { initCohortPage } from './js/cohort.js';
+    initCohortPage();
+
+    window.openScheduleCohortModal = () => {
+      document.getElementById('modal-schedule-cohort-stage')?.classList.add('active');
+    };
+    window.closeScheduleCohortModal = () => {
+      document.getElementById('modal-schedule-cohort-stage')?.classList.remove('active');
+    };
+    window.openPasskeyModal = () => {
+      document.getElementById('modal-cohort-passkey')?.classList.add('active');
+    };
+    window.closePasskeyModal = () => {
+      document.getElementById('modal-cohort-passkey')?.classList.remove('active');
+    };
+  </script>
+</body>
+</html>

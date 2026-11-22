@@ -6,11 +6,54 @@
 let supabaseInstance = null;
 let cachedConfig = null;
 
+/**
+ * Dynamic API Base URL resolution:
+ * If accessing directly on the Node server (port 3030), use relative paths.
+ * If accessing via VS Code Live Server (port 5500), Vite, file://, or other dev server,
+ * route requests to the backend server at http://localhost:3030.
+ */
+export function getApiBaseUrl() {
+  if (typeof window === 'undefined') return '';
+  if (window.location.port === '3030') return '';
+  return 'http://localhost:3030';
+}
+
+/**
+ * Safely parse a fetch response as JSON.
+ * If the response contains HTML or is not JSON, throws a friendly error instead of crashing.
+ */
+export async function parseJsonResponse(res) {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    const text = await res.text().catch(() => '');
+    if (text.includes('<!DOCTYPE') || text.includes('<html')) {
+      throw new Error(`Cannot reach Rimostage API (${res.status}). Please ensure backend is running at http://localhost:3030.`);
+    }
+    throw new Error(text || `Server responded with status ${res.status}`);
+  }
+  return await res.json();
+}
+
+/**
+ * Perform a fetch with automatic API base URL resolution and safe JSON parsing
+ */
+export async function apiFetch(endpoint, options = {}) {
+  const apiBase = getApiBaseUrl();
+  const fullUrl = endpoint.startsWith('http')
+    ? endpoint
+    : `${apiBase}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  const res = await fetch(fullUrl, options);
+  const data = await parseJsonResponse(res);
+  return { res, data };
+}
+
 export async function getConfig() {
   if (cachedConfig) return cachedConfig;
   try {
-    const res = await fetch('/api/config');
-    if (res.ok) {
+    const apiBase = getApiBaseUrl();
+    const res = await fetch(`${apiBase}/api/config`);
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
       cachedConfig = await res.json();
       return cachedConfig;
     }
@@ -18,9 +61,9 @@ export async function getConfig() {
     console.warn('Could not fetch server /api/config, falling back to local or defaults', err);
   }
   return {
-    supabaseUrl: '',
-    supabaseAnonKey: '',
-    livekitUrl: ''
+    supabaseUrl: 'https://iblirfqiykbqwpndiasp.supabase.co',
+    supabaseAnonKey: 'sb_publishable_-Rz5P6eqZENDkivI8-twEA_EVJ4PXnR',
+    livekitUrl: 'wss://demo.livekit.cloud'
   };
 }
 
@@ -62,12 +105,16 @@ export async function getCurrentUser() {
   const { data: { session }, error } = await sb.auth.getSession();
   if (error || !session) return null;
 
-  // Retrieve user profile with role
-  const { data: profile } = await sb
-    .from('profiles')
-    .select('*')
-    .eq('id', session.user.id)
-    .single();
+  // Retrieve user profile with role safely
+  let profile = null;
+  try {
+    const { data } = await sb
+      .from('profiles')
+      .select('*')
+      .eq('id', session.user.id)
+      .maybeSingle();
+    profile = data;
+  } catch (_) {}
 
   return {
     user: session.user,
