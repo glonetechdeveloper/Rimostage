@@ -127,10 +127,50 @@ export async function signUp({ email, password, full_name, role }) {
  * Sign in with email and password
  */
 export async function signIn({ email, password }) {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  const cleanPassword = password || '';
+
+  // 1. Try server-assisted login first (avoids browser CDN/CORS/network quirks)
+  try {
+    const apiBase = getApiBaseUrl();
+    const res = await fetch(`${apiBase}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, password: cleanPassword })
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const result = await res.json();
+      if (res.ok && result.success && result.session) {
+        // Sync session into client-side Supabase instance
+        try {
+          const sb = await getSupabase();
+          await sb.auth.setSession({
+            access_token: result.session.access_token,
+            refresh_token: result.session.refresh_token
+          });
+        } catch (_) {}
+        return result;
+      } else if (result.error) {
+        throw new Error(result.error);
+      }
+    }
+  } catch (serverErr) {
+    if (serverErr.message && (
+      serverErr.message.toLowerCase().includes('credential') ||
+      serverErr.message.toLowerCase().includes('password') ||
+      serverErr.message.toLowerCase().includes('email')
+    )) {
+      throw serverErr;
+    }
+    console.warn('Server login fallback to client SDK:', serverErr.message);
+  }
+
+  // 2. Direct client-side SDK fallback
   const sb = await getSupabase();
   const { data, error } = await sb.auth.signInWithPassword({
-    email,
-    password
+    email: cleanEmail,
+    password: cleanPassword
   });
 
   if (error) throw error;
@@ -200,6 +240,22 @@ export async function redirectIfAuthenticated() {
       window.location.href = '/student-dashboard.html';
     }
   }
+}
+
+/**
+ * Sign in using Google OAuth SSO
+ */
+export async function signInWithGoogle() {
+  const sb = await getSupabase();
+  const redirectUrl = window.location.origin + '/student-dashboard.html';
+  const { data, error } = await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: redirectUrl
+    }
+  });
+  if (error) throw error;
+  return data;
 }
 
 /**

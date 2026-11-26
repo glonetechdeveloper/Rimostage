@@ -5,6 +5,7 @@
 
 import { getSupabase, getCurrentUser, getApiBaseUrl, apiFetch } from './supabase.js';
 import { initiateCheckout, formatKoboToNGN } from './checkout.js';
+import { initInactivityAutoLogout } from './inactivity.js';
 
 let currentUser = null;
 let cohortId = null;
@@ -50,6 +51,7 @@ function updateNavUser() {
   if (!navUserEl) return;
 
   if (currentUser) {
+    initInactivityAutoLogout();
     const name = currentUser.profile?.full_name || currentUser.user.email.split('@')[0];
     const role = currentUser.profile?.role || 'student';
     navUserEl.innerHTML = `
@@ -103,6 +105,69 @@ function renderHeroMeta() {
   document.getElementById('cohort-desc').textContent = cohortData.description || 'Interactive cohort program on Rimostage.';
   document.getElementById('cohort-long-desc').textContent = cohortData.description || 'No detailed syllabus provided.';
 
+  // Customized Share Link
+  const shareInput = document.getElementById('share-link-input');
+  if (shareInput) {
+    shareInput.value = window.location.href;
+  }
+
+  // 16:9 Media Cover Banner
+  const bannerImg = document.getElementById('program-banner-img');
+  const bannerFallback = document.getElementById('program-banner-fallback');
+  const bannerTitle = document.getElementById('banner-fallback-title');
+  if (bannerTitle) bannerTitle.textContent = cohortData.title;
+
+  const b = cohortData.banner_url;
+  if (b && (b.startsWith('http://') || b.startsWith('https://') || b.startsWith('/'))) {
+    if (bannerImg) {
+      bannerImg.src = b;
+      bannerImg.style.display = 'block';
+    }
+    if (bannerFallback) bannerFallback.style.display = 'none';
+  } else {
+    if (bannerImg) bannerImg.style.display = 'none';
+    if (bannerFallback) {
+      bannerFallback.style.display = 'flex';
+      const THEMES = {
+        'theme-navy-mesh': 'linear-gradient(135deg, #071530 0%, #0f2b5c 55%, #163a75 100%)',
+        'theme-emerald': 'linear-gradient(135deg, #022c22 0%, #065f46 55%, #047857 100%)',
+        'theme-sunset': 'linear-gradient(135deg, #2e081d 0%, #831843 55%, #9d174d 100%)',
+        'theme-cyber': 'linear-gradient(135deg, #0f0f2d 0%, #312e81 55%, #3730a3 100%)'
+      };
+      bannerFallback.style.background = THEMES[b] || THEMES['theme-navy-mesh'];
+    }
+  }
+
+  // Gallery thumbnails (Selfany style)
+  const galleryWrap = document.getElementById('program-gallery-thumbs');
+  if (galleryWrap) {
+    const rawGallery = Array.isArray(cohortData.gallery_images) ? cohortData.gallery_images : [];
+    const allImgs = [b, ...rawGallery].filter(u => u && (u.startsWith('http://') || u.startsWith('https://') || u.startsWith('/')));
+    const uniqueImgs = [...new Set(allImgs)];
+    if (uniqueImgs.length > 0) {
+      galleryWrap.style.display = 'flex';
+      galleryWrap.innerHTML = uniqueImgs.map((imgUrl, idx) => `
+        <img src="${escapeHtml(imgUrl)}" alt="Preview ${idx + 1}" class="selfany-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="document.getElementById('program-banner-img').src='${escapeHtml(imgUrl)}'; document.getElementById('program-banner-img').style.display='block'; document.getElementById('program-banner-fallback').style.display='none'; document.querySelectorAll('#program-gallery-thumbs .selfany-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
+      `).join('');
+    } else {
+      galleryWrap.style.display = 'none';
+    }
+  }
+
+  // Format & Venue display
+  const formatBadge = document.getElementById('badge-format');
+  const venueEl = document.getElementById('cohort-venue-display');
+  if (cohortData.event_format === 'in_person' || cohortData.event_format === 'hybrid') {
+    if (formatBadge) {
+      formatBadge.style.display = 'inline-block';
+      formatBadge.textContent = cohortData.event_format === 'in_person' ? 'IN-PERSON EVENT' : 'HYBRID';
+    }
+    if (venueEl && cohortData.venue_address) {
+      venueEl.style.display = 'block';
+      venueEl.textContent = `Venue: ${cohortData.venue_address}`;
+    }
+  }
+
   // Badges
   const catMap = {
     cohort: 'Cohort-Based Course',
@@ -110,7 +175,8 @@ function renderHeroMeta() {
     bootcamp: 'Bootcamp / Sprint',
     private_space: 'Private Space'
   };
-  document.getElementById('badge-category').textContent = catMap[cohortData.category] || 'Cohort';
+  const catEl = document.getElementById('badge-category');
+  if (catEl) catEl.textContent = catMap[cohortData.category] || 'Cohort';
 
   const cadenceMap = {
     monthly: 'Monthly Recurring',
@@ -119,35 +185,72 @@ function renderHeroMeta() {
     one_time: 'Fixed Duration',
     free: 'Free Community'
   };
-  document.getElementById('badge-cadence').textContent = cadenceMap[cohortData.cadence] || 'Cohort Program';
+  const cadEl = document.getElementById('badge-cadence');
+  if (cadEl) cadEl.textContent = cadenceMap[cohortData.cadence] || 'Cohort Program';
 
   if (cohortData.is_private) {
     const privEl = document.getElementById('badge-privacy');
-    privEl.style.display = 'inline-block';
-    privEl.textContent = 'Private / Passkey';
+    if (privEl) {
+      privEl.style.display = 'inline-block';
+      privEl.textContent = 'Private / Passkey';
+    }
   }
 
-  // Meta row
+  // Host / Creator Profile (Selfany 2-Column Style)
   const hostName = cohortData.host_name || cohortData.profiles?.full_name || 'Instructor';
-  document.getElementById('host-name').textContent = hostName;
-  document.getElementById('sidebar-host-name').textContent = hostName;
-  document.getElementById('host-avatar').textContent = hostName.substring(0, 2).toUpperCase();
-  document.getElementById('sidebar-host-avatar').textContent = hostName.substring(0, 2).toUpperCase();
+  const creatorNameEl = document.getElementById('creator-name');
+  if (creatorNameEl) creatorNameEl.textContent = hostName;
+  const sigNameEl = document.getElementById('signature-creator-name');
+  if (sigNameEl) sigNameEl.textContent = hostName;
 
-  const durationStr = cohortData.duration_weeks ? `${cohortData.duration_weeks} Weeks` : 'Ongoing';
-  document.getElementById('cohort-duration').textContent = durationStr;
+  const hostBio = cohortData.host_bio || cohortData.profiles?.bio || 'Helping learners grow with live interactive cohort stages and masterclasses.';
+  const bioEl = document.getElementById('creator-bio');
+  if (bioEl) bioEl.textContent = hostBio;
 
+  const avatarUrl = cohortData.host_avatar_url || cohortData.profiles?.avatar_url;
+  const avImg = document.getElementById('creator-avatar-img');
+  const avFb = document.getElementById('creator-avatar-fallback');
+  const sigImg = document.getElementById('signature-avatar-img');
+  const sigFb = document.getElementById('signature-avatar-fallback');
+
+  if (avatarUrl && (avatarUrl.startsWith('http') || avatarUrl.startsWith('/'))) {
+    if (avImg) { avImg.src = avatarUrl; avImg.style.display = 'block'; }
+    if (avFb) avFb.style.display = 'none';
+    if (sigImg) { sigImg.src = avatarUrl; sigImg.style.display = 'block'; }
+    if (sigFb) sigFb.style.display = 'none';
+  } else {
+    const initials = hostName.substring(0, 2).toUpperCase();
+    if (avImg) avImg.style.display = 'none';
+    if (avFb) { avFb.textContent = initials; avFb.style.display = 'flex'; }
+    if (sigImg) sigImg.style.display = 'none';
+    if (sigFb) { sigFb.textContent = initials; sigFb.style.display = 'flex'; }
+  }
+
+  // Capacity & Urgency Slots remaining
   const max = cohortData.max_members || 50;
   const enrolled = cohortData.enrolled_count || 0;
-  document.getElementById('cohort-capacity').textContent = `${enrolled} / ${max} Enrolled`;
+  const remaining = Math.max(0, max - enrolled);
+  const urgencyEl = document.getElementById('slots-urgency-badge');
+  if (urgencyEl) {
+    urgencyEl.textContent = remaining > 0 ? `(Only ${remaining} slots left)` : '(Program Full)';
+  }
 
+  // Pricing
   const priceKobo = parseInt(cohortData.price_kobo, 10) || 0;
-  if (priceKobo <= 0) {
-    document.getElementById('cohort-price').textContent = 'FREE';
-  } else {
-    const formatted = formatKoboToNGN(priceKobo);
-    const suffix = cohortData.cadence === 'monthly' ? ' / mo' : cohortData.cadence === 'weekly' ? ' / wk' : '';
-    document.getElementById('cohort-price').textContent = `${formatted}${suffix}`;
+  const priceEl = document.getElementById('cohort-price');
+  if (priceEl) {
+    if (priceKobo <= 0) {
+      priceEl.textContent = '1 = FREE';
+    } else {
+      const formatted = formatKoboToNGN(priceKobo);
+      const suffix = cohortData.cadence === 'monthly' ? ' / mo' : cohortData.cadence === 'weekly' ? ' / wk' : '';
+      priceEl.textContent = `1 = ${formatted}${suffix}`;
+    }
+  }
+
+  if (isHost) {
+    const hostActions = document.getElementById('host-creator-actions');
+    if (hostActions) hostActions.style.display = 'block';
   }
 }
 
@@ -236,9 +339,16 @@ function renderActionCard() {
     desc.textContent = `Admission is ${formattedPrice} (${cadenceText}). Includes all interactive sessions, overlays, replays, and handouts.`;
     
     let html = `
-      <button class="btn btn-primary" id="btn-pay-enroll">
-        Enroll Now (${formattedPrice})
-      </button>
+      <div style="display: flex; align-items: center; gap: 0.5rem; width: 100%; flex-wrap: wrap;">
+        <div style="display: inline-flex; align-items: center; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; background: #fff;">
+          <button type="button" id="cohort-qty-minus" style="border: none; background: #f8fafc; padding: 0.45rem 0.75rem; font-weight: 800; cursor: pointer;">-</button>
+          <span id="cohort-ticket-qty" style="padding: 0 0.75rem; font-weight: 800; font-size: 0.92rem;">1</span>
+          <button type="button" id="cohort-qty-plus" style="border: none; background: #f8fafc; padding: 0.45rem 0.75rem; font-weight: 800; cursor: pointer;">+</button>
+        </div>
+        <button class="btn btn-primary" id="btn-pay-enroll" style="flex: 1;">
+          Enroll / Buy Ticket (${formattedPrice})
+        </button>
+      </div>
     `;
     if (cohortData.waitlist_enabled) {
       html += `
@@ -248,8 +358,62 @@ function renderActionCard() {
       `;
     }
     container.innerHTML = html;
-    document.getElementById('btn-pay-enroll')?.addEventListener('click', handlePaidCheckout);
+    let ticketQty = 1;
+    const qtyEl = document.getElementById('cohort-ticket-qty');
+    const payBtn = document.getElementById('btn-pay-enroll');
+    const updateQtyUi = () => {
+      if (qtyEl) qtyEl.textContent = String(ticketQty);
+      if (payBtn) payBtn.textContent = `Enroll / Buy Ticket (${formatKoboToNGN(priceKobo * ticketQty)})`;
+    };
+    document.getElementById('cohort-qty-minus')?.addEventListener('click', () => {
+      if (ticketQty > 1) { ticketQty--; updateQtyUi(); }
+    });
+    document.getElementById('cohort-qty-plus')?.addEventListener('click', () => {
+      if (ticketQty < 10) { ticketQty++; updateQtyUi(); }
+    });
+    payBtn?.addEventListener('click', () => {
+      if (ticketQty > 1 || cohortData.event_format === 'in_person' || cohortData.event_format === 'hybrid') {
+        handleCohortTicketPurchase(ticketQty, priceKobo);
+      } else {
+        handlePaidCheckout();
+      }
+    });
     document.getElementById('btn-join-waitlist')?.addEventListener('click', () => handleEnrollment({ waitlistOnly: true }));
+  }
+}
+
+async function handleCohortTicketPurchase(quantity, unitPriceKobo) {
+  if (!currentUser) {
+    sessionStorage.setItem('rimostage_redirect_after_login', window.location.pathname + window.location.search);
+    window.location.href = '/login.html';
+    return;
+  }
+  const btn = document.getElementById('btn-pay-enroll');
+  if (btn) { btn.disabled = true; btn.textContent = 'Processing Ticket...'; }
+  try {
+    const { res, data } = await apiFetch('/api/tickets/purchase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: currentUser.user.id,
+        buyerName: currentUser.profile?.full_name || currentUser.user.email,
+        buyerEmail: currentUser.user.email,
+        itemType: 'cohort',
+        itemId: cohortId,
+        itemTitle: cohortData.title,
+        hostId: cohortData.host_id,
+        eventFormat: cohortData.event_format || 'online',
+        venueAddress: cohortData.venue_address || '',
+        quantity,
+        unitPriceKobo
+      })
+    });
+    if (!res.ok || !data.success) throw new Error(data.error || 'Ticket purchase failed');
+    alert(`Ticket Confirmed! Code: ${data.ticket.ticket_code} (Ref: ${data.reference}). View it anytime in My Learning & Tickets.`);
+    window.location.reload();
+  } catch (err) {
+    alert(err.message || 'Could not complete ticket purchase');
+    if (btn) { btn.disabled = false; btn.textContent = 'Try Again'; }
   }
 }
 
@@ -474,6 +638,97 @@ function setupHostTabs() {
       if (targetView) targetView.style.display = 'block';
     });
   });
+
+  // Pre-fill Edit Cohort Modal
+  if (cohortData) {
+    const titleInput = document.getElementById('edit-cohort-title');
+    const descInput = document.getElementById('edit-cohort-desc');
+    const customBannerInput = document.getElementById('edit-cohort-custom-banner');
+    const avatarInput = document.getElementById('edit-creator-avatar');
+    const bioInput = document.getElementById('edit-creator-bio');
+    const capInput = document.getElementById('edit-cohort-cap');
+    const passkeyInput = document.getElementById('edit-cohort-passkey');
+
+    if (titleInput) titleInput.value = cohortData.title || '';
+    if (descInput) descInput.value = cohortData.description || '';
+    if (customBannerInput) customBannerInput.value = cohortData.banner_url || '';
+    if (avatarInput) avatarInput.value = cohortData.host_avatar_url || cohortData.profiles?.avatar_url || '';
+    if (bioInput) bioInput.value = cohortData.host_bio || cohortData.profiles?.bio || '';
+    if (capInput) capInput.value = cohortData.max_members || 50;
+    if (passkeyInput) passkeyInput.value = cohortData.passkey || '';
+  }
+
+  // Handle Edit Cohort Form Submit
+  const editForm = document.getElementById('form-edit-cohort');
+  if (editForm) {
+    editForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const saveBtn = document.getElementById('btn-save-cohort-details');
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+      }
+
+      const title = document.getElementById('edit-cohort-title')?.value.trim();
+      const desc = document.getElementById('edit-cohort-desc')?.value.trim();
+      const customBanner = document.getElementById('edit-cohort-custom-banner')?.value.trim();
+      const presetBanner = document.getElementById('edit-cohort-banner-preset')?.value || 'theme-navy-mesh';
+      const avatarUrl = document.getElementById('edit-creator-avatar')?.value.trim();
+      const bio = document.getElementById('edit-creator-bio')?.value.trim();
+      const cap = document.getElementById('edit-cohort-cap')?.value;
+      const passkey = document.getElementById('edit-cohort-passkey')?.value.trim();
+
+      const banner = customBanner || presetBanner;
+      const isPrivate = Boolean(passkey);
+
+      try {
+        const { data } = await apiFetch('/api/cohorts/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: cohortId,
+            title,
+            description: desc,
+            banner_url: banner,
+            max_members: cap,
+            is_private: isPrivate,
+            passkey
+          })
+        });
+
+        // Update creator profile if provided
+        if (currentUser && (avatarUrl || bio)) {
+          const sb = getSupabase();
+          if (sb) {
+            const updates = {};
+            if (avatarUrl) updates.avatar_url = avatarUrl;
+            if (bio) updates.bio = bio;
+            await sb.from('profiles').update(updates).eq('id', currentUser.user.id);
+          }
+        }
+
+        // Update local state
+        cohortData.title = title;
+        cohortData.description = desc;
+        cohortData.banner_url = banner;
+        if (avatarUrl) cohortData.host_avatar_url = avatarUrl;
+        if (bio) cohortData.host_bio = bio;
+        cohortData.max_members = parseInt(cap, 10);
+        cohortData.is_private = isPrivate;
+        cohortData.passkey = passkey;
+
+        renderHeroMeta();
+        window.closeEditCohortModal?.();
+      } catch (err) {
+        alert('Could not update cohort: ' + err.message);
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save & Update Live Page';
+        }
+      }
+    });
+  }
 }
 
 /**

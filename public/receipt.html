@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Receipt — Rimostage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Nunito', sans-serif; background: #f1f5f9; color: #1e293b; padding: 1.5rem 1rem; }
+    .receipt-wrapper { max-width: 640px; margin: 1rem auto; background: #fff; border-radius: 20px; box-shadow: 0 4px 32px rgba(15,43,92,0.12); overflow: hidden; }
+    .receipt-header { background: linear-gradient(135deg, #071530 0%, #0f2b5c 55%, #163a75 100%); color: #fff; padding: 2rem 2.5rem; display: flex; align-items: center; justify-content: space-between; }
+    .receipt-header .brand-name { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.5px; }
+    .receipt-header .receipt-label { font-size: 0.8rem; font-weight: 700; opacity: 0.8; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 0.1rem; }
+    .receipt-body { padding: 2rem 2.5rem; }
+    .receipt-status-badge { display: inline-flex; align-items: center; gap: 0.4rem; background: #d1fae5; color: #065f46; font-size: 0.82rem; font-weight: 700; border-radius: 999px; padding: 0.35rem 0.9rem; margin-bottom: 1.5rem; }
+    .receipt-amount-row { display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 1.5rem; }
+    .receipt-amount { font-size: 2.75rem; font-weight: 800; color: #0f2b5c; }
+    .receipt-currency { font-size: 1.1rem; font-weight: 700; color: #64748b; }
+    .receipt-divider { border: none; border-top: 1px dashed #cbd5e1; margin: 1.25rem 0; }
+    .receipt-row { display: flex; justify-content: space-between; align-items: center; padding: 0.55rem 0; font-size: 0.9rem; }
+    .receipt-row .label { color: #64748b; font-weight: 600; }
+    .receipt-row .value { font-weight: 700; color: #1e293b; text-align: right; max-width: 60%; word-break: break-all; }
+    .receipt-row .value.type-deposit { color: #10b981; }
+    .receipt-row .value.type-withdrawal { color: #ef4444; }
+    .receipt-row .value.type-enrollment { color: #6366f1; }
+    .receipt-footer { background: #f8fafc; padding: 1.25rem 2.5rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
+    .receipt-footer .footer-note { font-size: 0.78rem; color: #94a3b8; }
+    .print-btn { background: #0f2b5c; color: #fff; border: none; border-radius: 999px; padding: 0.65rem 1.5rem; font-family: 'Nunito', sans-serif; font-weight: 700; font-size: 0.88rem; cursor: pointer; transition: background 0.15s; }
+    .print-btn:hover { background: #163a75; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .receipt-wrapper { box-shadow: none; border-radius: 0; margin: 0; max-width: 100%; }
+      .print-btn { display: none; }
+      .receipt-footer { background: #fff; }
+    }
+    @media (max-width: 480px) {
+      .receipt-header { padding: 1.5rem; }
+      .receipt-body { padding: 1.5rem; }
+      .receipt-footer { padding: 1rem 1.5rem; }
+      .receipt-amount { font-size: 2.2rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="receipt-wrapper">
+    <div class="receipt-header">
+      <div>
+        <div class="brand-name">Rimostage</div>
+        <div class="receipt-label">Official Transaction Receipt</div>
+      </div>
+      <div>
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+    </div>
+    <div class="receipt-body">
+      <div class="receipt-status-badge"> Payment Processed Successfully</div>
+      <div class="receipt-amount-row">
+        <span class="receipt-currency">₦</span>
+        <span class="receipt-amount" id="receipt-amount">0.00</span>
+      </div>
+      <hr class="receipt-divider">
+      <div class="receipt-row">
+        <span class="label">Transaction Type</span>
+        <span class="value" id="receipt-type">—</span>
+      </div>
+      <div class="receipt-row">
+        <span class="label">Reference ID</span>
+        <span class="value" id="receipt-ref" style="font-family: monospace; font-size: 0.85rem;">—</span>
+      </div>
+      <div class="receipt-row">
+        <span class="label">Account Name</span>
+        <span class="value" id="receipt-name">—</span>
+      </div>
+      <div class="receipt-row">
+        <span class="label">Email Address</span>
+        <span class="value" id="receipt-email">—</span>
+      </div>
+      <div class="receipt-row">
+        <span class="label">Description / Purpose</span>
+        <span class="value" id="receipt-desc">—</span>
+      </div>
+      <div class="receipt-row">
+        <span class="label">Date &amp; Time</span>
+        <span class="value" id="receipt-date">—</span>
+      </div>
+      <hr class="receipt-divider">
+      <div class="receipt-row">
+        <span class="label" style="font-size: 1rem; font-weight: 800; color: #0f2b5c;">Total Paid / Settled</span>
+        <span class="value" style="font-size: 1.25rem; font-weight: 800; color: #0f2b5c;" id="receipt-total">₦0.00</span>
+      </div>
+    </div>
+    <div class="receipt-footer">
+      <span class="footer-note">Rimostage · Live Interactive Learning · rimostage.com</span>
+      <button class="print-btn" onclick="window.print()"> Print / Save PDF</button>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    function set(id, val) { const el = document.getElementById(id); if (el) el.textContent = val || '—'; }
+
+    const amountKobo = parseInt(params.get('amount') || '0', 10);
+    const amountNGN = (amountKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 });
+    set('receipt-amount', amountNGN);
+    set('receipt-total', '₦' + amountNGN);
+    
+    const type = params.get('type') || 'transaction';
+    const typeEl = document.getElementById('receipt-type');
+    if (typeEl) {
+      const labels = { deposit: 'Wallet Deposit', withdrawal: 'Wallet Withdrawal', enrollment: 'Course Enrollment', payout: 'Instructor Payout', payment: 'Live Stage Access' };
+      typeEl.textContent = labels[type] || type.charAt(0).toUpperCase() + type.slice(1);
+      typeEl.className = `value type-${type}`;
+    }
+    
+    set('receipt-ref', params.get('ref') || params.get('id') || 'REF-' + Date.now());
+    set('receipt-name', params.get('name') || 'Rimostage User');
+    set('receipt-email', params.get('email') || '—');
+    set('receipt-desc', params.get('desc') || 'Wallet Balance Transaction');
+    
+    const dateStr = params.get('date') ? new Date(params.get('date')).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : new Date().toLocaleString('en-NG');
+    set('receipt-date', dateStr);
+
+    if (params.get('print') === '1') window.addEventListener('load', () => window.print());
+  </script>
+</body>
+</html>

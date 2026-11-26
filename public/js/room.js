@@ -22,20 +22,57 @@ let activeEgressId = null;
 let isRecordingActive = false;
 
 export async function initRoom() {
-  currentUser = await getCurrentUser();
+  currentUser = await getCurrentUser().catch(() => null);
+
   if (!currentUser) {
-    sessionStorage.setItem('rimostage_redirect_after_login', window.location.href);
-    window.location.href = '/login.html';
-    return;
+    const storedGuest = sessionStorage.getItem('rimostage_guest_name');
+    if (storedGuest) {
+      const guestId = 'guest_' + Math.random().toString(36).substring(2, 9);
+      currentUser = {
+        user: { id: guestId, email: `${guestId}@guest.rimostage.com` },
+        profile: { full_name: storedGuest, role: 'student' },
+        isGuest: true
+      };
+    } else {
+      // Show Guest Join Modal
+      const modal = document.getElementById('modal-guest-join');
+      if (modal) {
+        modal.classList.add('active');
+        modal.style.display = 'flex';
+        const form = document.getElementById('form-guest-join');
+        if (form) {
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            const name = document.getElementById('guest-name-input')?.value.trim();
+            if (!name) return;
+            sessionStorage.setItem('rimostage_guest_name', name);
+            const guestId = 'guest_' + Math.random().toString(36).substring(2, 9);
+            currentUser = {
+              user: { id: guestId, email: `${guestId}@guest.rimostage.com` },
+              profile: { full_name: name, role: 'student' },
+              isGuest: true
+            };
+            modal.classList.remove('active');
+            modal.style.display = 'none';
+            proceedWithRoomJoin();
+          };
+        }
+        return; // wait for guest form submission
+      }
+    }
   }
 
+  proceedWithRoomJoin();
+}
+
+async function proceedWithRoomJoin() {
   const urlParams = new URLSearchParams(window.location.search);
   const sessionId = urlParams.get('sessionId');
   const roomNameParam = urlParams.get('room');
-  const isHostParam = urlParams.get('host') === 'true';
+  const isHostParam = urlParams.get('host') === 'true' || urlParams.get('role') === 'host';
 
   // Determine host status based on profile role and URL param
-  isHost = isHostParam && currentUser.profile?.role === 'host';
+  isHost = isHostParam && currentUser?.profile?.role === 'host' && !currentUser?.isGuest;
 
   await loadSessionData(sessionId, roomNameParam);
   setupUI();
@@ -189,6 +226,13 @@ function setupUI() {
 
   // Setup sidebar tab switches
   setupTabNavigation();
+  setupSessionTimer();
+  setupFullscreenToggle();
+  setupReactionsAndHandRaise();
+  setupPersonalNotepad();
+  if (isHost) {
+    setupBroadcastEffects();
+  }
 
   // Leave room button
   document.getElementById('btn-leave-room')?.addEventListener('click', async () => {
@@ -444,8 +488,8 @@ function setupRoomEvents(room) {
     console.log('Disconnected from room');
   });
 
-  // Listen for live recording status broadcast via Data Channel
-  room.on('dataReceived', (payload) => {
+  // Listen for live recording status, reactions & hand raise broadcast via Data Channel
+  room.on('dataReceived', (payload, participant) => {
     try {
       const decoder = new TextDecoder();
       const msg = JSON.parse(decoder.decode(payload));
@@ -455,11 +499,31 @@ function setupRoomEvents(room) {
         if (msg.isRecording && !isHost) {
           document.getElementById('student-consent-notice')?.style.setProperty('display', 'flex');
         }
+      } else if (msg.type === 'reaction' && msg.emoji) {
+        if (stageCompositor) {
+          stageCompositor.triggerReaction(msg.emoji);
+        }
+      } else if (msg.type === 'hand_raise') {
+        const sender = msg.senderName || participant?.name || 'A student';
+        showHandRaiseToast(`${sender} raised their hand! `);
       }
     } catch {
-      // not recording status message
+      // not a recognized JSON data message
     }
   });
+
+  // Track active participant count
+  const updateAttendeeCount = () => {
+    const el = document.getElementById('attendee-count');
+    if (el && livekitRoom) {
+      const total = (livekitRoom.participants?.size || 0) + 1;
+      el.textContent = total;
+    }
+  };
+
+  room.on('participantConnected', updateAttendeeCount);
+  room.on('participantDisconnected', updateAttendeeCount);
+  updateAttendeeCount();
 }
 
 /**
@@ -675,4 +739,333 @@ function setupTabNavigation() {
       document.getElementById(targetId)?.classList.add('active');
     });
   });
+}
+
+
+/* ========================================================
+   LIVE CLASSROOM ADVANCED BROADCAST & INTERACTION CONTROLLER
+   ======================================================== */
+
+// --- 1. Session Duration Timer ---
+let sessionStartTime = Date.now();
+function setupSessionTimer() {
+  const timerEl = document.getElementById('session-timer');
+  if (!timerEl) return;
+
+  setInterval(() => {
+    const elapsedSec = Math.floor((Date.now() - sessionStartTime) / 1000);
+    const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
+    const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
+    const secs = String(elapsedSec % 60).padStart(2, '0');
+    timerEl.textContent = `${hrs}:${mins}:${secs}`;
+  }, 1000);
+}
+
+// --- 2. Fullscreen Video Stage Mode ---
+function setupFullscreenToggle() {
+  const btn = document.getElementById('btn-fullscreen');
+  const viewport = document.getElementById('stage-viewport-area');
+  if (!btn || !viewport) return;
+
+  btn.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      viewport.requestFullscreen?.().catch(() => {});
+      btn.textContent = 'Exit Cinema';
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+      btn.textContent = ' Cinema Mode';
+    }
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) {
+      btn.textContent = ' Cinema Mode';
+    }
+  });
+}
+
+// --- 3. Live Floating Reactions & Hand-Raise Alerts ---
+function setupReactionsAndHandRaise() {
+  document.querySelectorAll('.btn-reaction').forEach(btn => {
+    if (btn.id === 'btn-raise-hand') return;
+    btn.addEventListener('click', () => {
+      const emoji = btn.dataset.emoji || 'Applaud';
+      triggerLocalAndBroadcastReaction(emoji);
+    });
+  });
+
+  const handBtn = document.getElementById('btn-raise-hand');
+  if (handBtn) {
+    handBtn.addEventListener('click', () => {
+      const name = currentUser?.profile?.full_name || currentUser?.user?.email?.split('@')[0] || 'Attendee';
+      // Broadcast via LiveKit Data Channel
+      if (livekitRoom?.localParticipant) {
+        const encoder = new TextEncoder();
+        const data = encoder.encode(JSON.stringify({ type: 'hand_raise', senderName: name }));
+        livekitRoom.localParticipant.publishData(data, { reliable: true });
+      }
+      showHandRaiseToast('You raised your hand! ');
+      handBtn.textContent = ' Hand Raised';
+      setTimeout(() => { handBtn.textContent = ' Raise Hand'; }, 5000);
+    });
+  }
+}
+
+function triggerLocalAndBroadcastReaction(emoji) {
+  // Show locally on host compositor
+  if (stageCompositor) {
+    stageCompositor.triggerReaction(emoji);
+  }
+  // Broadcast via LiveKit
+  if (livekitRoom?.localParticipant) {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(JSON.stringify({ type: 'reaction', emoji }));
+    livekitRoom.localParticipant.publishData(data, { reliable: false });
+  }
+}
+
+function showHandRaiseToast(msg) {
+  const toast = document.getElementById('hand-raise-toast');
+  const textEl = document.getElementById('hand-raise-msg');
+  if (!toast || !textEl) return;
+  textEl.textContent = msg;
+  toast.style.display = 'block';
+  setTimeout(() => {
+    toast.style.display = 'none';
+  }, 4500);
+}
+
+// --- 4. Private Student Notepad with Local Autosave & .txt Export ---
+function setupPersonalNotepad() {
+  const notepad = document.getElementById('private-class-notes');
+  const statusEl = document.getElementById('notes-save-status');
+  const countEl = document.getElementById('notes-word-count');
+  const exportBtn = document.getElementById('btn-export-notes');
+  if (!notepad) return;
+
+  const storageKey = `rimostage_notes_${currentSession?.id || 'open_stage'}`;
+  const saved = localStorage.getItem(storageKey);
+  if (saved) {
+    notepad.value = saved;
+    updateNoteStats(saved);
+  }
+
+  notepad.addEventListener('input', () => {
+    const text = notepad.value;
+    localStorage.setItem(storageKey, text);
+    if (statusEl) statusEl.textContent = 'Saved just now';
+    updateNoteStats(text);
+  });
+
+  function updateNoteStats(text) {
+    if (!countEl) return;
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    countEl.textContent = `${words} word${words !== 1 ? 's' : ''}`;
+  }
+
+  if (exportBtn) {
+    exportBtn.addEventListener('click', () => {
+      const text = notepad.value;
+      if (!text.trim()) {
+        alert('Your notepad is empty.');
+        return;
+      }
+      const title = currentSession?.title || 'Rimostage_Live_Class';
+      const blob = new Blob([`RIMOSTAGE LIVE CLASS NOTES\nTopic: ${title}\nDate: ${new Date().toLocaleString()}\n\n${text}`], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${title.replace(/\s+/g, '_')}_Notes.txt`;
+      a.click();
+    });
+  }
+
+  // Chat Q&A filter pills
+  const allBtn = document.getElementById('chat-filter-all');
+  const qBtn = document.getElementById('chat-filter-questions');
+  if (allBtn && qBtn) {
+    allBtn.addEventListener('click', () => {
+      allBtn.classList.add('active');
+      qBtn.classList.remove('active');
+      document.querySelectorAll('#chat-messages-container .chat-msg-row').forEach(row => row.style.display = 'block');
+    });
+    qBtn.addEventListener('click', () => {
+      qBtn.classList.add('active');
+      allBtn.classList.remove('active');
+      document.querySelectorAll('#chat-messages-container .chat-msg-row').forEach(row => {
+        row.style.display = row.classList.contains('is-question') ? 'block' : 'none';
+      });
+    });
+  }
+}
+
+// --- 5. Studio Broadcast Visual Effects & Quick-Tap Preset Deck ---
+let activePresetIdx = null;
+const masterclassDeck = [
+  {
+    tag: 'DEFINITION',
+    theme: 'tech',
+    title: 'Asynchronous Execution',
+    text: 'A design pattern that executes operations in the background without blocking execution of the main interactive thread.',
+    options: []
+  },
+  {
+    tag: 'KEY CONCEPT',
+    theme: 'gold',
+    title: 'Idempotent Transactions',
+    text: 'An operation that produces the exact same outcome whether executed once or repeated dozens of times (critical for payment webhooks).',
+    options: []
+  },
+  {
+    tag: 'QUIZ QUESTION',
+    theme: 'cyber',
+    title: 'Which store is faster?',
+    text: 'Tap your choice in the live chat or react with the corresponding emoji!',
+    options: ['A) In-Memory Cache (RAM)', 'B) Persistent Disk Database']
+  }
+];
+
+function setupBroadcastEffects() {
+  renderPresetCards();
+
+  // Push Live button
+  const pushBtn = document.getElementById('btn-push-concept-live');
+  if (pushBtn) {
+    pushBtn.addEventListener('click', () => {
+      const tag = document.getElementById('concept-tag-select')?.value || 'DEFINITION';
+      const theme = document.getElementById('concept-theme-select')?.value || 'tech';
+      const title = document.getElementById('concept-title-input')?.value?.trim();
+      const text = document.getElementById('concept-text-input')?.value?.trim();
+      const optionsRaw = document.getElementById('concept-options-input')?.value?.trim() || '';
+      const options = optionsRaw ? optionsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+      if (!title) {
+        alert('Please enter a term or headline title for this concept card.');
+        return;
+      }
+
+      if (stageCompositor) {
+        stageCompositor.setConceptCard({
+          visible: true,
+          tag,
+          theme,
+          title,
+          text,
+          options
+        });
+      }
+
+      pushBtn.textContent = '✓ Live on Video Stage';
+      pushBtn.classList.remove('btn-primary');
+      pushBtn.classList.add('btn-success');
+      setTimeout(() => {
+        pushBtn.textContent = ' Push Live to Video Stage';
+        pushBtn.classList.remove('btn-success');
+        pushBtn.classList.add('btn-primary');
+      }, 3000);
+    });
+  }
+
+  // Save as Preset button
+  const savePresetBtn = document.getElementById('btn-save-as-preset');
+  if (savePresetBtn) {
+    savePresetBtn.addEventListener('click', () => {
+      const tag = document.getElementById('concept-tag-select')?.value || 'DEFINITION';
+      const theme = document.getElementById('concept-theme-select')?.value || 'tech';
+      const title = document.getElementById('concept-title-input')?.value?.trim();
+      const text = document.getElementById('concept-text-input')?.value?.trim();
+      const optionsRaw = document.getElementById('concept-options-input')?.value?.trim() || '';
+      const options = optionsRaw ? optionsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+      if (!title) {
+        alert('Please enter a term or title to save as a preset card.');
+        return;
+      }
+
+      masterclassDeck.unshift({ tag, theme, title, text, options });
+      renderPresetCards();
+      alert('Card added to Quick-Tap Deck!');
+    });
+  }
+
+  // Clear All Stage Overlays
+  const clearBtn = document.getElementById('btn-clear-stage-overlays');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      if (stageCompositor) {
+        stageCompositor.clearConceptCard();
+        stageCompositor.clearPushedItem();
+        stageCompositor.setTicker({ visible: false, text: '' });
+      }
+      activePresetIdx = null;
+      renderPresetCards();
+      const tickerToggle = document.getElementById('toggle-ticker');
+      if (tickerToggle) tickerToggle.checked = false;
+    });
+  }
+
+  // Bottom Ticker toggle
+  const tickerToggle = document.getElementById('toggle-ticker');
+  const tickerInput = document.getElementById('ticker-text');
+  function updateTicker() {
+    if (!stageCompositor) return;
+    stageCompositor.setTicker({
+      visible: tickerToggle.checked,
+      text: tickerInput?.value?.trim() || ' Live Masterclass • Ask questions in the Live Chat'
+    });
+  }
+  tickerToggle?.addEventListener('change', updateTicker);
+  tickerInput?.addEventListener('input', updateTicker);
+}
+
+function renderPresetCards() {
+  const container = document.getElementById('preset-cards-container');
+  if (!container) return;
+
+  container.innerHTML = masterclassDeck.map((card, idx) => {
+    const isActive = activePresetIdx === idx;
+    return `
+      <div class="preset-card-item ${isActive ? 'active' : ''}">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+          <span style="font-size: 0.68rem; font-weight: 800; color: #38bdf8; text-transform: uppercase;">
+            ${escapeHtml(card.tag)} • ${escapeHtml(card.theme)}
+          </span>
+          <button class="btn ${isActive ? 'btn-danger' : 'btn-primary'} btn-sm" onclick="window.toggleStagePreset(${idx})" style="font-size: 0.72rem; padding: 0.2rem 0.65rem; border-radius: 999px;">
+            ${isActive ? 'Dismiss' : '▶ Show on Stage'}
+          </button>
+        </div>
+        <div style="font-weight: 800; font-size: 0.88rem; color: #ffffff;">${escapeHtml(card.title)}</div>
+        <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 0.2rem; line-height: 1.4;">
+          ${escapeHtml(card.text)}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.toggleStagePreset = function(idx) {
+  if (activePresetIdx === idx) {
+    // Dismiss
+    activePresetIdx = null;
+    stageCompositor?.clearConceptCard();
+  } else {
+    // Show on Stage
+    activePresetIdx = idx;
+    const card = masterclassDeck[idx];
+    if (stageCompositor && card) {
+      stageCompositor.setConceptCard({
+        visible: true,
+        tag: card.tag,
+        theme: card.theme,
+        title: card.title,
+        text: card.text,
+        options: card.options
+      });
+    }
+  }
+  renderPresetCards();
+};
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

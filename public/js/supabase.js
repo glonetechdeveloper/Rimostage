@@ -101,29 +101,34 @@ export async function getSupabase() {
  * Get current session and profile
  */
 export async function getCurrentUser() {
-  const sb = await getSupabase();
-  const { data: { session }, error } = await sb.auth.getSession();
-  if (error || !session) return null;
-
-  // Retrieve user profile with role safely
-  let profile = null;
   try {
-    const { data } = await sb
-      .from('profiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .maybeSingle();
-    profile = data;
-  } catch (_) {}
+    const sb = await getSupabase();
+    const { data: { session }, error } = await sb.auth.getSession();
+    if (error || !session) return null;
 
-  return {
-    user: session.user,
-    session,
-    profile: profile || {
-      id: session.user.id,
-      email: session.user.email,
-      role: session.user.user_metadata?.role || 'student',
-      full_name: session.user.user_metadata?.full_name || session.user.email.split('@')[0]
-    }
-  };
+    // Retrieve user profile with role safely
+    let profile = null;
+    try {
+      const { data } = await sb
+        .from('profiles')
+        .select('*')
+        .eq('id', session.user.id)
+        .maybeSingle();
+      profile = data;
+    } catch (_) {}
+
+    return {
+      user: session.user,
+      session,
+      profile: profile || {
+        id: session.user.id,
+        email: session.user.email,
+        role: session.user.user_metadata?.role || 'student',
+        full_name: session.user.user_metadata?.full_name || session.user.email.split('@')[0]
+      }
+    };
+  } catch (err) {
+    console.warn('getCurrentUser could not get active session:', err.message);
+    return null;
+  }
 }

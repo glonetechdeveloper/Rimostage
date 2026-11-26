@@ -49,8 +49,18 @@ export class StageCompositor {
         visible: false,
         text: ''
       },
-      pushedItem: null // { type: 'note'|'resource', title: '', content: '', url: '' }
+      pushedItem: null, // { type: 'note'|'resource', title: '', content: '', url: '' }
+      conceptCard: null, // { visible, tag, title, text, theme, options }
+      ticker: {
+        visible: false,
+        text: '',
+        offset: 0,
+        speed: 2.5
+      }
     };
+
+    // Reaction particles
+    this.particles = [];
 
     // Render loop state
     this.isRunning = false;
@@ -122,6 +132,50 @@ export class StageCompositor {
 
   clearPushedItem() {
     this.overlays.pushedItem = null;
+  }
+
+  setConceptCard({ visible, tag, title, text, theme, options }) {
+    if (visible === false) {
+      this.overlays.conceptCard = null;
+      return;
+    }
+    this.overlays.conceptCard = {
+      visible: true,
+      tag: tag || 'DEFINITION',
+      title: title || 'Concept',
+      text: text || '',
+      theme: theme || 'tech',
+      options: Array.isArray(options) ? options : []
+    };
+  }
+
+  clearConceptCard() {
+    this.overlays.conceptCard = null;
+  }
+
+  setTicker({ visible, text }) {
+    if (visible !== undefined) this.overlays.ticker.visible = visible;
+    if (text !== undefined) {
+      this.overlays.ticker.text = text;
+      this.overlays.ticker.offset = this.width; // Reset to right edge
+    }
+  }
+
+  triggerReaction(emoji) {
+    const symbols = ['Applaud', 'Fire', 'Insight', 'Heart', 'Celebrate', '‍️'];
+    const chosen = emoji || symbols[Math.floor(Math.random() * symbols.length)];
+    // Spawn 2 to 3 particles
+    for (let i = 0; i < 3; i++) {
+      this.particles.push({
+        emoji: chosen,
+        x: this.width * 0.75 + (Math.random() * 240 - 120),
+        y: this.height - 80 - (Math.random() * 40),
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: -(2.5 + Math.random() * 2.5),
+        alpha: 1,
+        size: 32 + Math.floor(Math.random() * 16)
+      });
+    }
   }
 
   // --- Rendering Pipeline ---
@@ -323,6 +377,204 @@ export class StageCompositor {
     if (overlays.pushedItem) {
       this.drawPushedItemCard(overlays.pushedItem);
     }
+
+    // 4. Interactive Concept Card / Broadcast Definition Overlay
+    if (overlays.conceptCard && overlays.conceptCard.visible) {
+      this.drawConceptCard(overlays.conceptCard);
+    }
+
+    // 5. Bottom News / Topic Ticker
+    if (overlays.ticker && overlays.ticker.visible && overlays.ticker.text) {
+      this.drawTicker();
+    }
+
+    // 6. Floating Reaction Particles
+    if (this.particles.length > 0) {
+      this.drawParticles();
+    }
+  }
+
+  drawConceptCard(card) {
+    const { ctx, width, height } = this;
+    const cardWidth = 520;
+    const cardHeight = (card.options && card.options.length > 0) ? 290 : 220;
+    const x = 40;
+    const y = 80;
+
+    ctx.save();
+
+    // Theme color palette
+    let bgGradStart = 'rgba(11, 23, 48, 0.96)';
+    let bgGradEnd = 'rgba(15, 43, 92, 0.94)';
+    let borderStroke = '#38bdf8';
+    let tagBg = '#0284c7';
+    let tagColor = '#ffffff';
+
+    if (card.theme === 'gold') {
+      bgGradStart = 'rgba(28, 20, 2, 0.96)';
+      bgGradEnd = 'rgba(56, 38, 4, 0.94)';
+      borderStroke = '#f59e0b';
+      tagBg = '#d97706';
+    } else if (card.theme === 'cyber') {
+      bgGradStart = 'rgba(26, 8, 38, 0.96)';
+      bgGradEnd = 'rgba(59, 7, 100, 0.94)';
+      borderStroke = '#c084fc';
+      tagBg = '#9333ea';
+    } else if (card.theme === 'emerald') {
+      bgGradStart = 'rgba(2, 36, 23, 0.96)';
+      bgGradEnd = 'rgba(6, 78, 59, 0.94)';
+      borderStroke = '#34d399';
+      tagBg = '#059669';
+    }
+
+    // Shadow & Card background
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 8;
+
+    const bgGrad = ctx.createLinearGradient(x, y, x + cardWidth, y + cardHeight);
+    bgGrad.addColorStop(0, bgGradStart);
+    bgGrad.addColorStop(1, bgGradEnd);
+
+    ctx.fillStyle = bgGrad;
+    ctx.strokeStyle = borderStroke;
+    ctx.lineWidth = 2.5;
+
+    this.roundRect(ctx, x, y, cardWidth, cardHeight, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowColor = 'transparent';
+
+    // Left accent vertical bar
+    ctx.fillStyle = borderStroke;
+    this.roundRect(ctx, x + 4, y + 4, 6, cardHeight - 8, 3);
+    ctx.fill();
+
+    // Pill Tag Badge (e.g. DEFINITION, KEY CONCEPT, QUIZ)
+    const tagText = (card.tag || 'DEFINITION').toUpperCase();
+    ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const tagWidth = ctx.measureText(tagText).width + 18;
+    const tagX = x + 24;
+    const tagY = y + 20;
+
+    ctx.fillStyle = tagBg;
+    this.roundRect(ctx, tagX, tagY, tagWidth, 22, 11);
+    ctx.fill();
+
+    ctx.fillStyle = tagColor;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tagText, tagX + 9, tagY + 11);
+
+    // Concept Title / Term
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(this.truncateText(card.title || '', 36), x + 24, y + 68);
+
+    // Concept Definition / Explanation
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    this.wrapText(ctx, card.text || '', x + 24, y + 96, cardWidth - 48, 22, 4);
+
+    // Optional Choices / Options (e.g. A, B, C)
+    if (card.options && card.options.length > 0) {
+      const optY = y + 188;
+      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      
+      card.options.slice(0, 3).forEach((opt, idx) => {
+        const itemY = optY + (idx * 28);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 1;
+        this.roundRect(ctx, x + 24, itemY, cardWidth - 48, 24, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(this.truncateText(opt, 50), x + 34, itemY + 17);
+      });
+    }
+
+    ctx.restore();
+  }
+
+  drawTicker() {
+    const { ctx, width, height, overlays } = this;
+    const ticker = overlays.ticker;
+    const barHeight = 40;
+    const barY = height - barHeight;
+
+    ctx.save();
+    // Background bar
+    ctx.fillStyle = 'rgba(5, 12, 28, 0.94)';
+    ctx.fillRect(0, barY, width, barHeight);
+
+    // Top border highlight
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, barY);
+    ctx.lineTo(width, barY);
+    ctx.stroke();
+
+    // Left badge: LIVE TOPIC
+    const badgeWidth = 140;
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(0, barY, badgeWidth, barHeight);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(' LIVE STAGE', badgeWidth / 2, barY + barHeight / 2);
+
+    // Clipping area for ticker scrolling text
+    ctx.beginPath();
+    ctx.rect(badgeWidth + 10, barY, width - badgeWidth - 20, barHeight);
+    ctx.clip();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '600 15px -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    const textToDraw = `•   ${ticker.text}   •   ${ticker.text}`;
+    ctx.fillText(textToDraw, ticker.offset, barY + barHeight / 2);
+
+    // Advance ticker
+    ticker.offset -= ticker.speed;
+    const textWidth = ctx.measureText(ticker.text).width;
+    if (ticker.offset < -(textWidth + 50)) {
+      ticker.offset = width;
+    }
+
+    ctx.restore();
+  }
+
+  drawParticles() {
+    const { ctx } = this;
+    ctx.save();
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.alpha -= 0.016;
+
+      if (p.alpha <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+
+      ctx.globalAlpha = Math.max(0, p.alpha);
+      ctx.font = `${p.size}px -apple-system, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.emoji, p.x, p.y);
+    }
+    ctx.restore();
   }
 
   drawPushedItemCard(item) {

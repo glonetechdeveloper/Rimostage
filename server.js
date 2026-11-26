@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import helmet from 'helmet';
@@ -69,12 +70,19 @@ app.use('/api/livekit/token', sensitiveLimiter);
 app.use('/api/mux/playback-token', sensitiveLimiter);
 app.use('/api/payments/initialize', paymentLimiter);
 
-// Retain rawBody for cryptographic webhook signature verification
+// Retain rawBody for cryptographic webhook signature verification & allow image uploads
 app.use(express.json({
+  limit: '12mb',
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
 }));
+
+// Ensure public/uploads directory exists for avatar, banner & gallery image uploads
+const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
 
 // Serve static frontend files from /public with strict cache-control for HTML
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -252,6 +260,93 @@ app.post('/api/auth/signup', async (req, res) => {
   }
 });
 
+// Server-assisted user login
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    const { createClient } = await import('@supabase/supabase-js');
+    const clientSb = createClient(
+      process.env.SUPABASE_URL,
+      process.env.SUPABASE_ANON_KEY
+    );
+
+    const { data, error } = await clientSb.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password
+    });
+
+    if (error) {
+      return res.status(400).json({ error: error.message });
+    }
+
+    let role = data.user?.user_metadata?.role || 'student';
+    if (supabase) {
+      try {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('role, full_name')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if (prof?.role) role = prof.role;
+      } catch (_) {}
+    }
+
+    return res.json({
+      success: true,
+      session: data.session,
+      user: data.user,
+      role
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Internal login error' });
+  }
+});
+
+// Server-assisted password reset (instant without email rate limits)
+app.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const { email, newPassword } = req.body || {};
+    if (!email || !newPassword) {
+      return res.status(400).json({ error: 'Email and new password are required' });
+    }
+
+    if (!supabase) {
+      return res.status(503).json({ error: 'Supabase admin is not configured on the server' });
+    }
+
+    const pwdCheck = validateStrongPassword(newPassword);
+    if (!pwdCheck.valid) {
+      return res.status(400).json({ error: pwdCheck.message });
+    }
+
+    // Find user by email
+    const { data: usersData, error: listErr } = await supabase.auth.admin.listUsers();
+    if (listErr) throw listErr;
+
+    const user = usersData?.users?.find(u => u.email.toLowerCase() === email.trim().toLowerCase());
+    if (!user) {
+      return res.status(404).json({ error: 'No account found with this email address.' });
+    }
+
+    const { error: updateErr } = await supabase.auth.admin.updateUserById(user.id, {
+      password: newPassword
+    });
+
+    if (updateErr) throw updateErr;
+
+    return res.json({
+      success: true,
+      message: 'Password updated successfully! You can now sign in with your new password.'
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error updating password' });
+  }
+});
+
 // LiveKit room access token
 app.post('/api/livekit/token', async (req, res) => {
   try {
@@ -261,8 +356,8 @@ app.post('/api/livekit/token', async (req, res) => {
       return res.status(400).json({ error: 'roomName and identity are required' });
     }
 
-    // Phase 4: Access control check for students joining a live session
-    if (!isHost && sessionId && userId && supabase) {
+    // Phase 4: Access control check for students joining a live session (Exempt guest mode)
+    if (!isHost && sessionId && userId && supabase && !userId.startsWith('guest_')) {
       try {
         const { data: hasAccess, error: accessErr } = await supabase.rpc('has_access', {
           p_user_id: userId,
@@ -394,21 +489,875 @@ app.post('/api/recording/stop', async (req, res) => {
 
 const inMemoryPromoCodes = new Map();
 const inMemoryPrivateMeets = new Map();
+const inMemoryWallets = new Map(); // userId -> balanceKobo
+const inMemoryTransactions = new Map(); // userId -> Array of transactions
+const inMemoryPayoutRequests = [];
+const inMemoryCourses = new Map();
 
 /**
- * Create Live Meet (Public or Private with Passkey)
+ * UNIFIED WALLET & FINANCIAL LEDGER SYSTEM
+ * Fully synchronized between Learners (Students) and Hosts
+ */
+
+// 1. Get Wallet Balance
+app.get('/api/wallet/balance', async (req, res) => {
+  try {
+    const userId = req.query.userId;
+    if (!userId) {
+      return res.status(400).json({ error: 'User ID is required' });
+    }
+
+    let balanceKobo = inMemoryWallets.get(userId) || 0;
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('wallets')
+          .select('balance_kobo')
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (data) {
+          balanceKobo = parseInt(data.balance_kobo, 10) || 0;
+        } else if (!error) {
+          // Provision initial wallet
+          await supabase.from('wallets').insert({ user_id: userId, balance_kobo: balanceKobo });
+        }
+      } catch (dbErr) {
+        console.warn('Wallet fetch DB fallback:', dbErr.message);
+      }
+    }
+
+    inMemoryWallets.set(userId, balanceKobo);
+    const balanceNGN = `₦${(balanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
+
+    res.json({
+      success: true,
+      userId,
+      balanceKobo,
+      balanceNGN,
+      currency: 'NGN'
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error fetching wallet balance' });
+  }
+});
+
+// 2. Deposit into Wallet (Learner or Host)
+app.post('/api/wallet/deposit', async (req, res) => {
+  try {
+    const { userId, amountKobo, amountNGN, reference, description } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'User ID is required' });
+
+    let depositKobo = parseInt(amountKobo, 10);
+    if (!depositKobo && amountNGN) {
+      depositKobo = Math.round(parseFloat(amountNGN) * 100);
+    }
+    if (!depositKobo || depositKobo <= 0) {
+      return res.status(400).json({ error: 'Deposit amount must be greater than zero' });
+    }
+
+    let currentBalanceKobo = inMemoryWallets.get(userId) || 0;
+    let walletId = null;
+
+    if (supabase) {
+      try {
+        const { data: w } = await supabase
+          .from('wallets')
+          .select('id, balance_kobo')
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (w) {
+          walletId = w.id;
+          currentBalanceKobo = parseInt(w.balance_kobo, 10) || 0;
+        }
+      } catch (_) {}
+    }
+
+    const newBalanceKobo = currentBalanceKobo + depositKobo;
+    const ref = reference || `DEP-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const desc = description || 'Wallet Deposit';
+
+    if (supabase) {
+      try {
+        if (walletId) {
+          await supabase
+            .from('wallets')
+            .update({ balance_kobo: newBalanceKobo, updated_at: new Date().toISOString() })
+            .eq('user_id', userId);
+        } else {
+          const { data: createdW } = await supabase
+            .from('wallets')
+            .insert({ user_id: userId, balance_kobo: newBalanceKobo })
+            .select()
+            .single();
+          if (createdW) walletId = createdW.id;
+        }
+
+        await supabase.from('wallet_transactions').insert({
+          wallet_id: walletId,
+          user_id: userId,
+          type: 'deposit',
+          amount_kobo: depositKobo,
+          balance_after_kobo: newBalanceKobo,
+          status: 'completed',
+          reference: ref,
+          description: desc
+        });
+      } catch (dbErr) {
+        console.warn('Wallet deposit DB fallback:', dbErr.message);
+      }
+    }
+
+    inMemoryWallets.set(userId, newBalanceKobo);
+
+    const userTxList = inMemoryTransactions.get(userId) || [];
+    userTxList.unshift({
+      id: `tx-${Date.now()}`,
+      type: 'deposit',
+      amountKobo: depositKobo,
+      balanceAfterKobo: newBalanceKobo,
+      status: 'completed',
+      reference: ref,
+      description: desc,
+      createdAt: new Date().toISOString()
+    });
+    inMemoryTransactions.set(userId, userTxList);
+
+    res.json({
+      success: true,
+      message: `Successfully deposited ₦${(depositKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}!`,
+      newBalanceKobo,
+      balanceNGN: `₦${(newBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
+      reference: ref
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error processing deposit' });
+  }
+});
+
+// 3. Withdraw from Wallet (Learner or Host)
+app.post('/api/wallet/withdraw', async (req, res) => {
+  try {
+    const { userId, amountKobo, amountNGN, bankName, accountNumber, accountName } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'User ID is required' });
+    if (!bankName || !accountNumber || !accountName) {
+      return res.status(400).json({ error: 'Bank name, account number, and account name are required' });
+    }
+
+    let withdrawKobo = parseInt(amountKobo, 10);
+    if (!withdrawKobo && amountNGN) {
+      withdrawKobo = Math.round(parseFloat(amountNGN) * 100);
+    }
+    if (!withdrawKobo || withdrawKobo <= 0) {
+      return res.status(400).json({ error: 'Withdrawal amount must be greater than zero' });
+    }
+
+    let currentBalanceKobo = inMemoryWallets.get(userId) || 0;
+    let walletId = null;
+
+    if (supabase) {
+      try {
+        const { data: w } = await supabase
+          .from('wallets')
+          .select('id, balance_kobo')
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (w) {
+          walletId = w.id;
+          currentBalanceKobo = parseInt(w.balance_kobo, 10) || 0;
+        }
+      } catch (_) {}
+    }
+
+    if (currentBalanceKobo < withdrawKobo) {
+      return res.status(400).json({
+        error: `Insufficient wallet balance. Available: ₦${(currentBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}, Requested: ₦${(withdrawKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`
+      });
+    }
+
+    const newBalanceKobo = currentBalanceKobo - withdrawKobo;
+    const ref = `WTH-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const desc = `Withdrawal payout to ${bankName} (${accountNumber})`;
+
+    if (supabase) {
+      try {
+        await supabase
+          .from('wallets')
+          .update({ balance_kobo: newBalanceKobo, updated_at: new Date().toISOString() })
+          .eq('user_id', userId);
+
+        await supabase.from('wallet_transactions').insert({
+          wallet_id: walletId,
+          user_id: userId,
+          type: 'withdrawal',
+          amount_kobo: withdrawKobo,
+          balance_after_kobo: newBalanceKobo,
+          status: 'pending',
+          reference: ref,
+          description: desc
+        });
+
+        await supabase.from('payout_requests').insert({
+          user_id: userId,
+          amount_kobo: withdrawKobo,
+          bank_name: bankName,
+          account_number: accountNumber,
+          account_name: accountName,
+          status: 'pending'
+        });
+      } catch (err) {
+        console.warn('Withdrawal DB fallback:', err.message);
+      }
+    }
+
+    inMemoryWallets.set(userId, newBalanceKobo);
+    const userTxList = inMemoryTransactions.get(userId) || [];
+    userTxList.unshift({
+      id: `tx-${Date.now()}`,
+      type: 'withdrawal',
+      amountKobo: withdrawKobo,
+      balanceAfterKobo: newBalanceKobo,
+      status: 'pending',
+      reference: ref,
+      description: desc,
+      createdAt: new Date().toISOString()
+    });
+    inMemoryTransactions.set(userId, userTxList);
+
+    res.json({
+      success: true,
+      message: `Withdrawal request for ₦${(withdrawKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} submitted successfully! Funds will be transferred to ${bankName} (${accountNumber}).`,
+      newBalanceKobo,
+      balanceNGN: `₦${(newBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
+      reference: ref
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error processing withdrawal' });
+  }
+});
+
+// 4. Get Wallet Transaction Ledger
+app.get('/api/wallet/transactions', async (req, res) => {
+  try {
+    const userId = req.query.userId;
+    if (!userId) return res.status(400).json({ error: 'User ID is required' });
+
+    let transactions = [];
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('wallet_transactions')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(100);
+
+        if (!error && data && data.length > 0) {
+          transactions = data;
+        }
+      } catch (_) {}
+    }
+
+    if (transactions.length === 0) {
+      transactions = inMemoryTransactions.get(userId) || [];
+    }
+
+    // Ensure every transaction has a reference number
+    transactions = transactions.map((tx, idx) => ({
+      ...tx,
+      reference: tx.reference || `RIMO-TX-${String(tx.id || idx).slice(0, 8).toUpperCase()}`
+    }));
+
+    res.json({
+      success: true,
+      transactions
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error fetching transactions' });
+  }
+});
+
+// 4b. Unified Billing & Transaction History (Payments + Wallet Deposits/Withdrawals + Tickets + Earnings)
+const inMemoryTickets = new Map(); // userId => []
+
+app.get('/api/billing/history', async (req, res) => {
+  try {
+    const userId = req.query.userId;
+    if (!userId) return res.status(400).json({ error: 'User ID is required' });
+
+    const allItems = [];
+    const seenRefs = new Set();
+
+    // 1. Fetch wallet_transactions
+    let walletTxs = [];
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('wallet_transactions')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(200);
+        if (data) walletTxs = data;
+      } catch (_) {}
+    }
+    const memTxs = inMemoryTransactions.get(userId) || [];
+    const mergedWalletTxs = [...walletTxs, ...memTxs];
+
+    mergedWalletTxs.forEach((tx, idx) => {
+      const ref = tx.reference || `RIMO-WLT-${String(tx.id || idx).slice(0, 8).toUpperCase()}`;
+      if (seenRefs.has(ref)) return;
+      seenRefs.add(ref);
+      const txType = (tx.type || 'deposit').toLowerCase();
+      const isCredit = ['deposit', 'earning', 'refund'].includes(txType);
+      allItems.push({
+        id: tx.id || ref,
+        reference: ref,
+        type: txType,
+        categoryLabel: txType === 'deposit' ? 'Wallet Deposit'
+          : txType === 'withdrawal' ? 'Wallet Withdrawal'
+          : txType === 'earning' ? 'Creator Earning'
+          : txType === 'refund' ? 'Refund'
+          : txType === 'ticket' ? 'Event / Cohort Ticket'
+          : 'Program Purchase',
+        description: tx.description || 'Wallet Transaction',
+        amount_kobo: parseInt(tx.amount_kobo ?? tx.amountKobo ?? 0, 10) || 0,
+        direction: isCredit ? 'credit' : 'debit',
+        status: tx.status || 'completed',
+        created_at: tx.created_at || tx.createdAt || new Date().toISOString()
+      });
+    });
+
+    // 2. Fetch Paystack / direct payments table
+    if (supabase) {
+      try {
+        const { data: payments } = await supabase
+          .from('payments')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(200);
+
+        (payments || []).forEach((p, idx) => {
+          const ref = p.paystack_reference || `RIMO-PAY-${String(p.id || idx).slice(0, 8).toUpperCase()}`;
+          if (seenRefs.has(ref)) return;
+          seenRefs.add(ref);
+          const itemType = (p.item_type || 'course').toLowerCase();
+          allItems.push({
+            id: p.id || ref,
+            reference: ref,
+            type: itemType === 'ticket' || itemType === 'in_person_event' ? 'ticket' : 'purchase',
+            categoryLabel: itemType === 'cohort' ? 'Cohort Enrollment'
+              : (itemType === 'ticket' || itemType === 'in_person_event') ? 'Event Ticket'
+              : itemType === 'meet' ? 'Live Meet Access'
+              : 'Course Purchase',
+            description: p.description || `Checkout: ${itemType.toUpperCase()} (${p.item_id || ''})`,
+            amount_kobo: parseInt(p.amount_kobo, 10) || 0,
+            direction: 'debit',
+            status: p.status === 'success' ? 'completed' : (p.status || 'pending'),
+            created_at: p.created_at || new Date().toISOString()
+          });
+        });
+      } catch (_) {}
+    }
+
+    // 3. Sort chronologically (newest first)
+    allItems.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    res.json({ success: true, transactions: allItems });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load billing history' });
+  }
+});
+
+// 4c. Image Upload Endpoint (Avatars, Banners, Event/Cohort/Course Gallery Images)
+app.post('/api/upload/image', async (req, res) => {
+  try {
+    const { fileName, mimeType, dataBase64 } = req.body || {};
+    if (!dataBase64) {
+      return res.status(400).json({ error: 'Image payload is required' });
+    }
+
+    const allowedMimes = {
+      'image/jpeg': 'jpg',
+      'image/jpg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/gif': 'gif'
+    };
+
+    let cleanBase64 = dataBase64;
+    let detectedMime = (mimeType || '').toLowerCase();
+    const dataUrlMatch = dataBase64.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (dataUrlMatch) {
+      detectedMime = dataUrlMatch[1].toLowerCase();
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    const ext = allowedMimes[detectedMime] || (fileName && /\.(jpg|jpeg|png|webp|gif)$/i.test(fileName) ? fileName.split('.').pop().toLowerCase() : null);
+    if (!ext) {
+      return res.status(400).json({ error: 'Unsupported image format. Use JPG, PNG, WEBP, or GIF.' });
+    }
+
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length > 8 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Image exceeds 8MB size limit.' });
+    }
+
+    const uniqueName = `img-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.${ext}`;
+    const destPath = path.join(UPLOADS_DIR, uniqueName);
+    fs.writeFileSync(destPath, buffer);
+
+    // Mirror to root /uploads if root uploads exists or create it for root-served compatibility
+    const rootUploadsDir = path.join(__dirname, 'uploads');
+    if (!fs.existsSync(rootUploadsDir)) {
+      fs.mkdirSync(rootUploadsDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(rootUploadsDir, uniqueName), buffer);
+
+    res.json({
+      success: true,
+      url: `/uploads/${uniqueName}`
+    });
+  } catch (err) {
+    console.error('Image upload error:', err);
+    res.status(500).json({ error: err.message || 'Image upload failed' });
+  }
+});
+
+// 4d. Purchase Ticket for In-Person Event, Cohort, or Live Meet
+app.post('/api/tickets/purchase', async (req, res) => {
+  try {
+    const {
+      userId,
+      buyerName,
+      buyerEmail,
+      itemType,
+      itemId,
+      itemTitle,
+      hostId,
+      eventFormat,
+      venueAddress,
+      scheduledAt,
+      quantity,
+      unitPriceKobo
+    } = req.body || {};
+
+    if (!userId || !itemId || !itemTitle) {
+      return res.status(400).json({ error: 'User ID, Item ID, and Title are required' });
+    }
+
+    const qty = Math.max(1, Math.min(10, parseInt(quantity, 10) || 1));
+    const unitKobo = Math.max(0, parseInt(unitPriceKobo, 10) || 0);
+    const totalKobo = qty * unitKobo;
+    const ref = `TKT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const ticketCode = `RIMO-TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+    let studentBal = inMemoryWallets.get(userId) || 0;
+    let studentWalletId = null;
+
+    if (supabase) {
+      try {
+        const { data: sW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', userId).maybeSingle();
+        if (sW) {
+          studentWalletId = sW.id;
+          studentBal = parseInt(sW.balance_kobo, 10) || 0;
+        }
+      } catch (_) {}
+    }
+
+    if (totalKobo > 0 && studentBal < totalKobo) {
+      return res.status(400).json({
+        error: `Insufficient wallet balance. Required: ₦${(totalKobo / 100).toLocaleString('en-NG')}, Available: ₦${(studentBal / 100).toLocaleString('en-NG')}. Please deposit into your wallet first.`
+      });
+    }
+
+    const newStudentBal = Math.max(0, studentBal - totalKobo);
+    const hostShareKobo = Math.round(totalKobo * 0.9);
+
+    if (totalKobo > 0) {
+      inMemoryWallets.set(userId, newStudentBal);
+      const buyerTxList = inMemoryTransactions.get(userId) || [];
+      buyerTxList.unshift({
+        id: `tx-${Date.now()}`,
+        type: 'ticket',
+        amountKobo: totalKobo,
+        balanceAfterKobo: newStudentBal,
+        status: 'completed',
+        reference: ref,
+        description: `Ticket (${qty}x): ${itemTitle}`,
+        createdAt: new Date().toISOString()
+      });
+      inMemoryTransactions.set(userId, buyerTxList);
+
+      if (hostId && hostId !== userId) {
+        const hostPrev = inMemoryWallets.get(hostId) || 0;
+        const hostNew = hostPrev + hostShareKobo;
+        inMemoryWallets.set(hostId, hostNew);
+        const hostTxList = inMemoryTransactions.get(hostId) || [];
+        hostTxList.unshift({
+          id: `tx-host-${Date.now()}`,
+          type: 'earning',
+          amountKobo: hostShareKobo,
+          balanceAfterKobo: hostNew,
+          status: 'completed',
+          reference: `EARN-${ref}`,
+          description: `Ticket Sale (${qty}x): ${itemTitle}`,
+          createdAt: new Date().toISOString()
+        });
+        inMemoryTransactions.set(hostId, hostTxList);
+      }
+
+      if (supabase) {
+        try {
+          await supabase.from('wallets').upsert({ user_id: userId, balance_kobo: newStudentBal, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+          await supabase.from('wallet_transactions').insert({
+            wallet_id: studentWalletId,
+            user_id: userId,
+            type: 'ticket',
+            amount_kobo: totalKobo,
+            balance_after_kobo: newStudentBal,
+            status: 'completed',
+            reference: ref,
+            description: `Ticket (${qty}x): ${itemTitle}`
+          });
+
+          if (hostId && hostId !== userId) {
+            const { data: hW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', hostId).maybeSingle();
+            const hNewBal = (parseInt(hW?.balance_kobo, 10) || 0) + hostShareKobo;
+            await supabase.from('wallets').upsert({ user_id: hostId, balance_kobo: hNewBal, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+            await supabase.from('wallet_transactions').insert({
+              wallet_id: hW?.id || null,
+              user_id: hostId,
+              type: 'earning',
+              amount_kobo: hostShareKobo,
+              balance_after_kobo: hNewBal,
+              status: 'completed',
+              reference: `EARN-${ref}`,
+              description: `Ticket Sale (${qty}x): ${itemTitle}`
+            });
+          }
+        } catch (dbErr) {
+          console.warn('Ticket wallet DB sync fallback:', dbErr.message);
+        }
+      }
+    }
+
+    const ticketRecord = {
+      id: `tkt-${Date.now()}`,
+      ticket_code: ticketCode,
+      user_id: userId,
+      buyer_name: buyerName || 'Attendee',
+      buyer_email: buyerEmail || '',
+      item_type: itemType || 'in_person_event',
+      item_id: itemId,
+      item_title: itemTitle,
+      event_format: eventFormat || 'in_person',
+      venue_address: venueAddress || '',
+      scheduled_at: scheduledAt || null,
+      quantity: qty,
+      amount_kobo: totalKobo,
+      reference: ref,
+      status: 'valid',
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      try {
+        await supabase.from('tickets').insert(ticketRecord);
+      } catch (_) {}
+    }
+
+    const userTickets = inMemoryTickets.get(userId) || [];
+    userTickets.unshift(ticketRecord);
+    inMemoryTickets.set(userId, userTickets);
+
+    res.json({
+      success: true,
+      ticket: ticketRecord,
+      newBalanceKobo: newStudentBal,
+      reference: ref
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Ticket purchase failed' });
+  }
+});
+
+app.get('/api/tickets/my', async (req, res) => {
+  try {
+    const userId = req.query.userId;
+    if (!userId) return res.status(400).json({ error: 'User ID is required' });
+
+    let tickets = [];
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('tickets')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false });
+        if (data) tickets = data;
+      } catch (_) {}
+    }
+
+    const mem = inMemoryTickets.get(userId) || [];
+    const seen = new Set(tickets.map(t => t.ticket_code));
+    mem.forEach(t => {
+      if (!seen.has(t.ticket_code)) tickets.push(t);
+    });
+
+    res.json({ success: true, tickets });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load tickets' });
+  }
+});
+
+// 5. Pay for Course or Paid Meet using Wallet Balance
+app.post('/api/wallet/pay-course', async (req, res) => {
+  try {
+    const { userId, courseId, hostId, amountKobo, courseTitle } = req.body || {};
+    if (!userId || !courseId) {
+      return res.status(400).json({ error: 'User ID and Course ID are required' });
+    }
+
+    const priceKobo = parseInt(amountKobo, 10) || 0;
+    let studentBal = inMemoryWallets.get(userId) || 0;
+    let studentWalletId = null;
+    let hostWalletId = null;
+
+    if (supabase) {
+      try {
+        const { data: sW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', userId).maybeSingle();
+        if (sW) {
+          studentWalletId = sW.id;
+          studentBal = parseInt(sW.balance_kobo, 10) || 0;
+        }
+      } catch (_) {}
+    }
+
+    if (priceKobo > 0 && studentBal < priceKobo) {
+      return res.status(400).json({
+        error: `Insufficient wallet balance. You have ₦${(studentBal / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}, but this course requires ₦${(priceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}. Please deposit funds first.`
+      });
+    }
+
+    const newStudentBalance = Math.max(0, studentBal - priceKobo);
+    const hostShareKobo = Math.round(priceKobo * 0.9); // 90% creator, 10% platform
+    const platformFeeKobo = priceKobo - hostShareKobo;
+    const ref = `CRS-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    if (supabase) {
+      try {
+        if (priceKobo > 0) {
+          await supabase.from('wallets').update({ balance_kobo: newStudentBalance, updated_at: new Date().toISOString() }).eq('user_id', userId);
+          await supabase.from('wallet_transactions').insert({
+            wallet_id: studentWalletId,
+            user_id: userId,
+            type: 'purchase',
+            amount_kobo: priceKobo,
+            balance_after_kobo: newStudentBalance,
+            status: 'completed',
+            reference: ref,
+            description: `Enrolled in Course: ${courseTitle || courseId}`
+          });
+
+          if (hostId && hostId !== userId) {
+            const { data: hW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', hostId).maybeSingle();
+            let hostNewBal = hostShareKobo;
+            if (hW) {
+              hostWalletId = hW.id;
+              hostNewBal = (parseInt(hW.balance_kobo, 10) || 0) + hostShareKobo;
+              await supabase.from('wallets').update({ balance_kobo: hostNewBal, updated_at: new Date().toISOString() }).eq('user_id', hostId);
+            } else {
+              const { data: createdHW } = await supabase.from('wallets').insert({ user_id: hostId, balance_kobo: hostShareKobo }).select().single();
+              if (createdHW) hostWalletId = createdHW.id;
+            }
+
+            await supabase.from('wallet_transactions').insert({
+              wallet_id: hostWalletId,
+              user_id: hostId,
+              type: 'earning',
+              amount_kobo: hostShareKobo,
+              fee_kobo: platformFeeKobo,
+              balance_after_kobo: hostNewBal,
+              status: 'completed',
+              reference: ref,
+              description: `Earnings from Course Enrollment: ${courseTitle || courseId}`
+            });
+            inMemoryWallets.set(hostId, (inMemoryWallets.get(hostId) || 0) + hostShareKobo);
+          }
+        }
+
+        await supabase.from('enrollments').upsert({
+          student_id: userId,
+          course_id: courseId
+        }, { onConflict: 'student_id,course_id' });
+
+        await supabase.from('access_grants').upsert({
+          user_id: userId,
+          item_type: 'course',
+          item_id: courseId,
+          source: 'wallet'
+        }, { onConflict: 'user_id,item_type,item_id' });
+      } catch (dbErr) {
+        console.warn('pay-course DB fallback:', dbErr.message);
+      }
+    }
+
+    inMemoryWallets.set(userId, newStudentBalance);
+
+    res.json({
+      success: true,
+      message: `Enrolled in "${courseTitle || 'Course'}" successfully!`,
+      newBalanceKobo: newStudentBalance,
+      balanceNGN: `₦${(newStudentBalance / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error processing course payment' });
+  }
+});
+
+// 6. Robust Course Creation Endpoint
+app.post('/api/courses/create', async (req, res) => {
+  try {
+    const {
+      title,
+      description,
+      price,
+      priceKobo,
+      bannerUrl,
+      thumbnailUrl,
+      galleryImages,
+      category,
+      level,
+      hostId,
+      cohorts,
+      modules
+    } = req.body || {};
+
+    if (!title) {
+      return res.status(400).json({ error: 'Course title is required' });
+    }
+
+    const finalPriceKobo = parseInt(priceKobo, 10) || (parseFloat(price || 0) * 100) || 0;
+    const finalPrice = finalPriceKobo / 100;
+    const courseId = `course-${Date.now()}`;
+    const safeGallery = Array.isArray(galleryImages) ? galleryImages : [];
+
+    const newCourse = {
+      id: courseId,
+      title: title.trim(),
+      description: description || '',
+      price: finalPrice,
+      price_kobo: finalPriceKobo,
+      banner_url: bannerUrl || thumbnailUrl || null,
+      thumbnail_url: thumbnailUrl || bannerUrl || null,
+      gallery_images: safeGallery,
+      category: category || 'Technology',
+      level: level || 'All Levels',
+      host_id: hostId || null,
+      cohorts: cohorts || [],
+      modules: modules || [],
+      published: true,
+      created_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      try {
+        const { data, error } = await supabase.from('courses').insert({
+          title: newCourse.title,
+          description: newCourse.description,
+          price: newCourse.price,
+          price_kobo: newCourse.price_kobo,
+          banner_url: newCourse.banner_url,
+          thumbnail_url: newCourse.thumbnail_url,
+          gallery_images: newCourse.gallery_images,
+          category: newCourse.category,
+          level: newCourse.level,
+          host_id: newCourse.host_id,
+          cohorts: newCourse.cohorts,
+          modules: newCourse.modules,
+          published: true
+        }).select().single();
+
+        if (!error && data) {
+          newCourse.id = data.id;
+        }
+      } catch (dbErr) {
+        console.warn('Course create DB fallback:', dbErr.message);
+      }
+    }
+
+    inMemoryCourses.set(newCourse.id, newCourse);
+
+    res.json({
+      success: true,
+      course: newCourse,
+      message: `Course "${newCourse.title}" published successfully!`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error creating course' });
+  }
+});
+
+// 7. Robust Course Update Endpoint (Allows Creator to customize banner, profile, modules)
+app.post('/api/courses/update', async (req, res) => {
+  try {
+    const { id, title, description, price, priceKobo, bannerUrl, thumbnailUrl, galleryImages, cohorts, modules } = req.body || {};
+    if (!id) return res.status(400).json({ error: 'Course ID is required' });
+
+    if (supabase) {
+      try {
+        const updates = {};
+        if (title !== undefined) updates.title = title;
+        if (description !== undefined) updates.description = description;
+        if (bannerUrl !== undefined) updates.banner_url = bannerUrl;
+        if (thumbnailUrl !== undefined) updates.thumbnail_url = thumbnailUrl;
+        if (galleryImages !== undefined) updates.gallery_images = galleryImages;
+        if (cohorts !== undefined) updates.cohorts = cohorts;
+        if (modules !== undefined) updates.modules = modules;
+        if (priceKobo !== undefined) {
+          updates.price_kobo = parseInt(priceKobo, 10);
+          updates.price = updates.price_kobo / 100;
+        }
+
+        await supabase.from('courses').update(updates).eq('id', id);
+      } catch (dbErr) {
+        console.warn('Course update DB error:', dbErr.message);
+      }
+    }
+
+    const existing = inMemoryCourses.get(id) || {};
+    inMemoryCourses.set(id, { ...existing, ...req.body });
+
+    res.json({ success: true, message: 'Course updated successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error updating course' });
+  }
+});
+
+/**
+ * Create Live Meet / In-Person Event (Public or Private with Passkey)
  * POST /api/meets/create
  */
 app.post('/api/meets/create', async (req, res) => {
   try {
     const {
       title,
+      description,
       courseId,
       scheduledAt,
       recordEnabled,
       priceKobo,
       isPrivate,
       passkey,
+      bannerUrl,
+      galleryImages,
+      eventFormat,
+      venueAddress,
+      maxTickets,
       userId
     } = req.body || {};
 
@@ -419,10 +1368,12 @@ app.post('/api/meets/create', async (req, res) => {
     const meetCode = `RIMO-${Math.floor(1000 + Math.random() * 9000)}`;
     const livekitRoomName = `room-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
     const sessionId = `meet-${Date.now()}`;
+    const safeGallery = Array.isArray(galleryImages) ? galleryImages : [];
 
     const meetData = {
       id: sessionId,
       title,
+      description: description || '',
       course_id: courseId || null,
       scheduled_at: scheduledAt || new Date().toISOString(),
       record_enabled: !!recordEnabled,
@@ -431,6 +1382,11 @@ app.post('/api/meets/create', async (req, res) => {
       is_private: !!isPrivate,
       meet_code: meetCode,
       passkey: passkey || null,
+      banner_url: bannerUrl || null,
+      gallery_images: safeGallery,
+      event_format: eventFormat || 'online',
+      venue_address: venueAddress || '',
+      max_tickets: parseInt(maxTickets, 10) || 100,
       livekit_room_name: livekitRoomName,
       status: 'scheduled',
       creator_id: userId || null
@@ -449,7 +1405,13 @@ app.post('/api/meets/create', async (req, res) => {
           is_private: meetData.is_private,
           meet_code: meetData.meet_code,
           passkey: meetData.passkey,
+          banner_url: meetData.banner_url,
+          gallery_images: meetData.gallery_images,
+          event_format: meetData.event_format,
+          venue_address: meetData.venue_address,
+          max_tickets: meetData.max_tickets,
           livekit_room_name: meetData.livekit_room_name,
+          creator_id: meetData.creator_id,
           status: 'scheduled'
         }).select().single();
 
@@ -469,9 +1431,14 @@ app.post('/api/meets/create', async (req, res) => {
       meet: {
         id: meetData.id,
         title: meetData.title,
+        description: meetData.description,
         meetCode: meetData.meet_code,
         isPrivate: meetData.is_private,
         passkey: meetData.passkey,
+        bannerUrl: meetData.banner_url,
+        galleryImages: meetData.gallery_images,
+        eventFormat: meetData.event_format,
+        venueAddress: meetData.venue_address,
         livekitRoomName: meetData.livekit_room_name,
         scheduledAt: meetData.scheduled_at,
         priceKobo: meetData.price_kobo
@@ -729,7 +1696,7 @@ app.post('/api/promo/apply', async (req, res) => {
 });
 
 /**
- * Unified Search for Meets, Courses & Replays
+ * Global Unified Search for Courses, Cohorts/Circles, Live Meets & In-Person Events
  * GET /api/meets/search?q=...&filter=...
  */
 app.get('/api/meets/search', async (req, res) => {
@@ -739,58 +1706,102 @@ app.get('/api/meets/search', async (req, res) => {
 
     let courses = [];
     let sessions = [];
+    let cohorts = [];
 
     if (supabase) {
       try {
-        const [cRes, sRes] = await Promise.all([
+        const [cRes, sRes, chRes] = await Promise.all([
           supabase.from('courses').select('*, profiles:host_id(full_name)').order('created_at', { ascending: false }),
-          supabase.from('sessions').select('*, courses:course_id(title)').order('scheduled_at', { ascending: false })
+          supabase.from('sessions').select('*, courses:course_id(title)').order('scheduled_at', { ascending: false }),
+          supabase.from('cohorts').select('*, profiles:host_id(full_name)').order('created_at', { ascending: false })
         ]);
         courses = cRes.data || [];
         sessions = sRes.data || [];
+        cohorts = chRes.data || [];
       } catch (_) {}
     }
 
-    // Merge in-memory meets
+    // Merge in-memory courses, meets & cohorts
+    for (const c of inMemoryCourses.values()) {
+      if (!courses.some(item => item.id === c.id)) {
+        courses.push(c);
+      }
+    }
     for (const m of inMemoryPrivateMeets.values()) {
-      if (!sessions.some(s => s.meet_code === m.meet_code)) {
+      if (!sessions.some(s => s.id === m.id || (m.meet_code && s.meet_code === m.meet_code))) {
         sessions.push(m);
       }
     }
+    for (const ch of inMemoryCohorts.values()) {
+      if (!cohorts.some(item => item.id === ch.id)) {
+        cohorts.push(ch);
+      }
+    }
 
-    // Filter results
     let results = [];
 
     if (filter === 'all' || filter === 'courses') {
       courses.forEach(c => {
-        if (!query || c.title?.toLowerCase().includes(query) || c.description?.toLowerCase().includes(query)) {
+        const hostName = c.profiles?.full_name || c.host_name || 'Instructor';
+        if (!query || c.title?.toLowerCase().includes(query) || c.description?.toLowerCase().includes(query) || c.category?.toLowerCase().includes(query) || hostName.toLowerCase().includes(query)) {
           results.push({
             type: 'course',
             id: c.id,
             title: c.title,
             description: c.description,
+            bannerUrl: c.banner_url || c.thumbnail_url || null,
             priceKobo: c.price_kobo || (c.price ? Math.round(c.price * 100) : 0),
-            creator: c.profiles?.full_name || 'Instructor',
+            creator: hostName,
             link: `/course.html?id=${c.id}`
           });
         }
       });
     }
 
-    if (filter === 'all' || filter === 'live' || filter === 'meets') {
-      sessions.forEach(s => {
-        if (!query || s.title?.toLowerCase().includes(query) || s.meet_code?.toLowerCase().includes(query)) {
+    if (filter === 'all' || filter === 'cohorts' || filter === 'circles') {
+      cohorts.forEach(ch => {
+        const hostName = ch.profiles?.full_name || ch.host_name || 'Instructor';
+        if (!query || ch.title?.toLowerCase().includes(query) || ch.description?.toLowerCase().includes(query) || ch.category?.toLowerCase().includes(query) || ch.venue_address?.toLowerCase().includes(query) || hostName.toLowerCase().includes(query)) {
           results.push({
-            type: 'meet',
+            type: 'cohort',
+            id: ch.id,
+            title: ch.title,
+            description: ch.description,
+            category: ch.category || 'cohort',
+            cadence: ch.cadence || 'monthly',
+            eventFormat: ch.event_format || 'online',
+            venueAddress: ch.venue_address || '',
+            bannerUrl: ch.banner_url || null,
+            priceKobo: ch.price_kobo || (ch.price ? Math.round(ch.price * 100) : 0),
+            creator: hostName,
+            link: `/cohort.html?id=${ch.id}`
+          });
+        }
+      });
+    }
+
+    if (filter === 'all' || filter === 'live' || filter === 'meets' || filter === 'events' || filter === 'in_person') {
+      sessions.forEach(s => {
+        const isInPerson = s.event_format === 'in_person' || s.event_format === 'hybrid';
+        if (filter === 'events' || filter === 'in_person') {
+          if (!isInPerson) return;
+        }
+        if (!query || s.title?.toLowerCase().includes(query) || s.description?.toLowerCase().includes(query) || s.meet_code?.toLowerCase().includes(query) || s.venue_address?.toLowerCase().includes(query)) {
+          results.push({
+            type: isInPerson ? 'event' : 'meet',
             id: s.id,
             title: s.title,
-            courseTitle: s.courses?.title || 'Standalone Meet',
+            description: s.description || '',
+            courseTitle: s.courses?.title || (isInPerson ? 'In-Person Event' : 'Live Meet'),
             scheduledAt: s.scheduled_at,
             isLive: s.status === 'live',
             isPrivate: !!s.is_private,
             meetCode: s.meet_code,
+            eventFormat: s.event_format || 'online',
+            venueAddress: s.venue_address || '',
+            bannerUrl: s.banner_url || null,
             priceKobo: s.price_kobo || (s.price ? Math.round(s.price * 100) : 0),
-            link: `/room.html?sessionId=${s.id}&room=${encodeURIComponent(s.livekit_room_name || '')}`
+            link: `/meet.html?id=${s.id}`
           });
         }
       });
@@ -810,6 +1821,26 @@ const inMemoryCohorts = new Map();
 const inMemoryCohortMembers = new Map(); // key: `${cohortId}:${userId}`
 const inMemoryCohortAnnouncements = new Map(); // key: cohortId => []
 const inMemoryCohortSessions = new Map(); // key: cohortId => []
+const hostPayoutSettings = new Map(); // key: hostId => { subaccount_code, bank_name, bank_code, account_number, account_name, percentage_charge }
+
+// Supported Nigerian Commercial & Digital Banks
+const NIGERIAN_BANKS = [
+  { name: 'Access Bank', code: '044', slug: 'access-bank' },
+  { name: 'Guaranty Trust Bank (GTBank)', code: '058', slug: 'gtbank' },
+  { name: 'Zenith Bank', code: '057', slug: 'zenith-bank' },
+  { name: 'First Bank of Nigeria', code: '011', slug: 'first-bank' },
+  { name: 'United Bank for Africa (UBA)', code: '033', slug: 'uba' },
+  { name: 'Kuda Bank', code: '50211', slug: 'kuda-bank' },
+  { name: 'OPay Digital Services', code: '999992', slug: 'opay' },
+  { name: 'Palmpay', code: '999991', slug: 'palmpay' },
+  { name: 'Moniepoint Microfinance Bank', code: '50515', slug: 'moniepoint' },
+  { name: 'Stanbic IBTC Bank', code: '221', slug: 'stanbic-ibtc' },
+  { name: 'Sterling Bank', code: '232', slug: 'sterling-bank' },
+  { name: 'Fidelity Bank', code: '070', slug: 'fidelity-bank' },
+  { name: 'First City Monument Bank (FCMB)', code: '214', slug: 'fcmb' },
+  { name: 'Union Bank of Nigeria', code: '032', slug: 'union-bank' },
+  { name: 'Wema Bank', code: '035', slug: 'wema-bank' }
+];
 
 // Seed sample programs if memory is empty
 if (inMemoryCohorts.size === 0) {
@@ -917,6 +1948,10 @@ app.post('/api/cohorts/create', async (req, res) => {
       waitlistEnabled,
       isPrivate,
       passkey,
+      bannerUrl,
+      galleryImages,
+      eventFormat,
+      venueAddress,
       hostId,
       hostName
     } = req.body || {};
@@ -930,6 +1965,7 @@ app.post('/api/cohorts/create', async (req, res) => {
     const duration = parseInt(durationWeeks, 10) || 4;
     const price = parseInt(priceKobo, 10) || 0;
     const cap = parseInt(maxMembers, 10) || 50;
+    const safeGallery = Array.isArray(galleryImages) ? galleryImages : [];
 
     const cohortRecord = {
       id: cohortId,
@@ -948,6 +1984,10 @@ app.post('/api/cohorts/create', async (req, res) => {
       waitlist_enabled: waitlistEnabled !== false,
       is_private: !!isPrivate,
       passkey: passkey || null,
+      banner_url: bannerUrl || null,
+      gallery_images: safeGallery,
+      event_format: eventFormat || 'online',
+      venue_address: venueAddress || '',
       livekit_room_name: livekitRoomName,
       created_at: new Date().toISOString()
     };
@@ -966,6 +2006,10 @@ app.post('/api/cohorts/create', async (req, res) => {
           waitlist_enabled: cohortRecord.waitlist_enabled,
           is_private: cohortRecord.is_private,
           passkey: cohortRecord.passkey,
+          banner_url: cohortRecord.banner_url,
+          gallery_images: cohortRecord.gallery_images,
+          event_format: cohortRecord.event_format,
+          venue_address: cohortRecord.venue_address,
           livekit_room_name: livekitRoomName
         }).select().single();
 
@@ -983,6 +2027,106 @@ app.post('/api/cohorts/create', async (req, res) => {
   } catch (err) {
     console.error('Error creating cohort:', err);
     res.status(500).json({ error: err.message || 'Failed to create cohort' });
+  }
+});
+
+/**
+ * Update Cohort & Banner / Facilitator Settings
+ * POST /api/cohorts/update
+ */
+app.post('/api/cohorts/update', async (req, res) => {
+  try {
+    const {
+      id,
+      title,
+      description,
+      banner_url,
+      bannerUrl,
+      gallery_images,
+      galleryImages,
+      event_format,
+      eventFormat,
+      venue_address,
+      venueAddress,
+      host_name,
+      hostName,
+      host_bio,
+      hostBio,
+      host_avatar_url,
+      hostAvatarUrl,
+      max_members,
+      maxMembers,
+      price_kobo,
+      priceKobo,
+      is_private,
+      isPrivate,
+      passkey
+    } = req.body || {};
+
+    if (!id) {
+      return res.status(400).json({ error: 'Cohort ID is required' });
+    }
+
+    const banner = banner_url || bannerUrl;
+    const gallery = gallery_images || galleryImages;
+    const format = event_format || eventFormat;
+    const venue = venue_address !== undefined ? venue_address : venueAddress;
+    const name = host_name || hostName;
+    const bio = host_bio || hostBio;
+    const avatar = host_avatar_url || hostAvatarUrl;
+    const max = max_members !== undefined ? max_members : maxMembers;
+    const price = price_kobo !== undefined ? price_kobo : priceKobo;
+    const priv = is_private !== undefined ? is_private : isPrivate;
+
+    // Supabase update if available
+    if (supabase) {
+      try {
+        const updatePayload = {};
+        if (title) updatePayload.title = title;
+        if (description !== undefined) updatePayload.description = description;
+        if (banner) updatePayload.banner_url = banner;
+        if (Array.isArray(gallery)) updatePayload.gallery_images = gallery;
+        if (format) updatePayload.event_format = format;
+        if (venue !== undefined) updatePayload.venue_address = venue;
+        if (name) updatePayload.host_name = name;
+        if (bio) updatePayload.host_bio = bio;
+        if (avatar) updatePayload.host_avatar_url = avatar;
+        if (max) updatePayload.max_members = parseInt(max, 10);
+        if (price !== undefined) updatePayload.price_kobo = parseInt(price, 10);
+        if (priv !== undefined) updatePayload.is_private = !!priv;
+        if (passkey !== undefined) updatePayload.passkey = passkey;
+
+        await supabase.from('cohorts').update(updatePayload).eq('id', id);
+      } catch (dbErr) {
+        console.warn('Supabase cohort update fallback:', dbErr.message);
+      }
+    }
+
+    // In-memory update
+    const existing = inMemoryCohorts.get(id) || { id };
+    if (title) existing.title = title;
+    if (description !== undefined) existing.description = description;
+    if (banner) existing.banner_url = banner;
+    if (Array.isArray(gallery)) existing.gallery_images = gallery;
+    if (format) existing.event_format = format;
+    if (venue !== undefined) existing.venue_address = venue;
+    if (name) existing.host_name = name;
+    if (bio) existing.host_bio = bio;
+    if (avatar) existing.host_avatar_url = avatar;
+    if (max) existing.max_members = parseInt(max, 10);
+    if (price !== undefined) {
+      existing.price_kobo = parseInt(price, 10);
+      existing.price = existing.price_kobo / 100;
+    }
+    if (priv !== undefined) existing.is_private = !!priv;
+    if (passkey !== undefined) existing.passkey = passkey;
+
+    inMemoryCohorts.set(id, existing);
+
+    res.json({ success: true, cohort: existing });
+  } catch (err) {
+    console.error('Error updating cohort:', err);
+    res.status(500).json({ error: err.message || 'Failed to update cohort' });
   }
 });
 
@@ -1064,13 +2208,15 @@ app.get('/api/cohorts/:id', async (req, res) => {
       try {
         const { data, error } = await supabase
           .from('cohorts')
-          .select('*, profiles:host_id(full_name, email)')
+          .select('*, profiles:host_id(full_name, email, avatar_url, bio)')
           .eq('id', id)
           .single();
         if (!error && data) {
           cohort = {
             ...data,
-            host_name: data.profiles?.full_name || cohort?.host_name || 'Instructor'
+            host_name: data.profiles?.full_name || cohort?.host_name || 'Instructor',
+            host_avatar_url: data.profiles?.avatar_url || cohort?.host_avatar_url || '',
+            host_bio: data.profiles?.bio || cohort?.host_bio || ''
           };
         }
       } catch (_) {}
@@ -1667,43 +2813,49 @@ app.post('/api/payments/initialize', async (req, res) => {
     let itemTitle = 'Course Item';
     let amountKobo = 0;
     let parentCourseId = null;
+    let itemHostId = null;
 
     if (itemType === 'cohort') {
       let c = inMemoryCohorts.get(itemId);
       if (supabase) {
         try {
-          const { data: dbC } = await supabase.from('cohorts').select('id, title, price_kobo').eq('id', itemId).single();
+          const { data: dbC } = await supabase.from('cohorts').select('id, title, price_kobo, host_id').eq('id', itemId).single();
           if (dbC) c = dbC;
         } catch (_) {}
       }
       if (!c) return res.status(404).json({ error: 'Cohort or Inner Circle not found' });
       itemTitle = c.title;
       amountKobo = c.price_kobo || 0;
+      itemHostId = c.host_id || null;
     } else if (supabase) {
       if (itemType === 'course') {
-        const { data: c, error } = await supabase.from('courses').select('id, title, price, price_kobo').eq('id', itemId).single();
+        const { data: c, error } = await supabase.from('courses').select('id, title, price, price_kobo, host_id').eq('id', itemId).single();
         if (error || !c) return res.status(404).json({ error: 'Course not found' });
         itemTitle = c.title;
         amountKobo = c.price_kobo > 0 ? c.price_kobo : Math.round((c.price || 0) * 100);
         parentCourseId = c.id;
+        itemHostId = c.host_id || null;
       } else if (itemType === 'session') {
-        const { data: s, error } = await supabase.from('sessions').select('id, title, price, price_kobo, course_id').eq('id', itemId).single();
+        const { data: s, error } = await supabase.from('sessions').select('id, title, price, price_kobo, course_id, host_id').eq('id', itemId).single();
         if (error || !s) return res.status(404).json({ error: 'Session not found' });
         itemTitle = s.title;
         amountKobo = s.price_kobo > 0 ? s.price_kobo : Math.round((s.price || 0) * 100);
         parentCourseId = s.course_id;
+        itemHostId = s.host_id || null;
       } else if (itemType === 'recording') {
-        const { data: r, error } = await supabase.from('recordings').select('id, title, price, price_kobo, sessions(course_id)').eq('id', itemId).single();
+        const { data: r, error } = await supabase.from('recordings').select('id, title, price, price_kobo, host_id, sessions(course_id, host_id)').eq('id', itemId).single();
         if (error || !r) return res.status(404).json({ error: 'Replay not found' });
         itemTitle = r.title || 'Live Replay';
         amountKobo = r.price_kobo > 0 ? r.price_kobo : Math.round((r.price || 0) * 100);
         parentCourseId = r.sessions?.course_id || null;
+        itemHostId = r.host_id || r.sessions?.host_id || null;
       } else if (itemType === 'course_video') {
-        const { data: cv, error } = await supabase.from('course_videos').select('id, title, price, price_kobo, course_id').eq('id', itemId).single();
+        const { data: cv, error } = await supabase.from('course_videos').select('id, title, price, price_kobo, course_id, courses(host_id)').eq('id', itemId).single();
         if (error || !cv) return res.status(404).json({ error: 'Video lesson not found' });
         itemTitle = cv.title;
         amountKobo = cv.price_kobo > 0 ? cv.price_kobo : Math.round((cv.price || 0) * 100);
         parentCourseId = cv.course_id;
+        itemHostId = cv.courses?.host_id || null;
       }
     }
 
@@ -1781,30 +2933,60 @@ app.post('/api/payments/initialize', async (req, res) => {
       });
     }
 
+    // Check if host has an automated settlement subaccount configured
+    let hostSubaccountCode = null;
+    let platformCutKobo = Math.round(amountKobo * 0.10); // 10% platform commission retained by Rimostage
+    let hostShareKobo = amountKobo - platformCutKobo;
+
+    if (itemHostId) {
+      const payout = hostPayoutSettings.get(itemHostId);
+      if (payout?.subaccount_code) {
+        hostSubaccountCode = payout.subaccount_code;
+      } else if (supabase) {
+        try {
+          const { data: prof } = await supabase.from('profiles').select('subaccount_code').eq('id', itemHostId).single();
+          if (prof?.subaccount_code) hostSubaccountCode = prof.subaccount_code;
+        } catch (_) {}
+      }
+    }
+
     // Call Paystack API if live test key configured
     if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const payload = {
+        email: userEmail,
+        amount: amountKobo,
+        reference,
+        callback_url: callbackUrl,
+        metadata: {
+          userId,
+          itemType,
+          itemId,
+          itemTitle,
+          itemHostId,
+          hostSubaccountCode,
+          platformCutKobo,
+          hostShareKobo,
+          custom_fields: [
+            { display_name: 'Item Title', variable_name: 'item_title', value: itemTitle },
+            { display_name: 'Item Type', variable_name: 'item_type', value: itemType }
+          ]
+        }
+      };
+
+      // Direct Split Payment: Paystack routes host share to host bank, platform cut stays in main balance
+      if (hostSubaccountCode) {
+        payload.subaccount = hostSubaccountCode;
+        payload.transaction_charge = platformCutKobo;
+        payload.bearer = 'account'; // Platform bears standard gateway processing fees or host
+      }
+
       const paystackRes = await fetch('https://api.paystack.co/transaction/initialize', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${paystackSecretKey}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          email: userEmail,
-          amount: amountKobo,
-          reference,
-          callback_url: callbackUrl,
-          metadata: {
-            userId,
-            itemType,
-            itemId,
-            itemTitle,
-            custom_fields: [
-              { display_name: 'Item Title', variable_name: 'item_title', value: itemTitle },
-              { display_name: 'Item Type', variable_name: 'item_type', value: itemType }
-            ]
-          }
-        })
+        body: JSON.stringify(payload)
       });
 
       const paystackData = await paystackRes.json();
@@ -1815,14 +2997,20 @@ app.post('/api/payments/initialize', async (req, res) => {
       return res.json({
         authorization_url: paystackData.data.authorization_url,
         access_code: paystackData.data.access_code,
-        reference
+        reference,
+        split_details: hostSubaccountCode ? { platform_cut_kobo: platformCutKobo, host_share_kobo: hostShareKobo } : null
       });
     } else {
       // Dev Mock Checkout Fallback
       return res.json({
         authorization_url: `/checkout-callback.html?reference=${reference}&mock=true`,
         reference,
-        mock: true
+        mock: true,
+        split_details: {
+          platform_cut_kobo: platformCutKobo,
+          host_share_kobo: hostShareKobo,
+          host_subaccount: hostSubaccountCode || 'MOCK_SUBACCOUNT_PENDING'
+        }
       });
     }
   } catch (err) {
@@ -2117,6 +3305,179 @@ app.post('/api/payments/refund', async (req, res) => {
   } catch (err) {
     console.error('Error processing refund:', err);
     res.status(500).json({ error: err.message || 'Refund failed' });
+  }
+});
+
+// =========================================================
+// HOST PAYOUTS & AUTOMATED PAYSTACK SUBACCOUNTS
+// =========================================================
+
+/**
+ * 1. List Supported Nigerian Banks
+ * GET /api/payouts/banks
+ */
+app.get('/api/payouts/banks', async (req, res) => {
+  try {
+    if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const bankRes = await fetch('https://api.paystack.co/bank?country=nigeria', {
+        headers: { 'Authorization': `Bearer ${paystackSecretKey}` }
+      });
+      const data = await bankRes.json();
+      if (data.status && Array.isArray(data.data)) {
+        return res.json({ banks: data.data });
+      }
+    }
+    res.json({ banks: NIGERIAN_BANKS });
+  } catch (err) {
+    res.json({ banks: NIGERIAN_BANKS });
+  }
+});
+
+/**
+ * 2. Resolve Nigerian Bank Account (NUBAN Verification)
+ * POST /api/payouts/resolve-account
+ * Body: { accountNumber, bankCode }
+ */
+app.post('/api/payouts/resolve-account', async (req, res) => {
+  try {
+    const { accountNumber, bankCode } = req.body;
+    if (!accountNumber || !bankCode) {
+      return res.status(400).json({ error: 'accountNumber and bankCode are required' });
+    }
+
+    if (accountNumber.length !== 10) {
+      return res.status(400).json({ error: 'Nigerian account number must be exactly 10 digits' });
+    }
+
+    if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const resolveRes = await fetch(`https://api.paystack.co/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`, {
+        headers: { 'Authorization': `Bearer ${paystackSecretKey}` }
+      });
+      const data = await resolveRes.json();
+      if (!data.status) {
+        return res.status(400).json({ error: data.message || 'Could not verify account number with bank' });
+      }
+
+      return res.json({
+        valid: true,
+        accountName: data.data.account_name,
+        accountNumber: data.data.account_number,
+        bankCode
+      });
+    } else {
+      // Mock account verification for local dev
+      return res.json({
+        valid: true,
+        accountName: 'CHUKWUDI PRINCE OKAFOR',
+        accountNumber,
+        bankCode,
+        mock: true
+      });
+    }
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error resolving bank account' });
+  }
+});
+
+/**
+ * 3. Setup Host Paystack Subaccount for Automated Split Settlement
+ * POST /api/payouts/setup-subaccount
+ * Body: { hostId, businessName, bankCode, bankName, accountNumber, accountName }
+ */
+app.post('/api/payouts/setup-subaccount', async (req, res) => {
+  try {
+    const { hostId, businessName, bankCode, bankName, accountNumber, accountName } = req.body;
+    if (!hostId || !bankCode || !accountNumber) {
+      return res.status(400).json({ error: 'hostId, bankCode, and accountNumber are required' });
+    }
+
+    let subaccountCode = `ACCT_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+
+    // Create live Paystack subaccount if live credentials available
+    if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const subRes = await fetch('https://api.paystack.co/subaccount', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${paystackSecretKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          business_name: businessName || accountName || 'Rimostage Instructor',
+          settlement_bank: bankCode,
+          account_number: accountNumber,
+          percentage_charge: 10 // Rimostage 10% platform commission retained automatically
+        })
+      });
+      const data = await subRes.json();
+      if (!data.status) {
+        return res.status(400).json({ error: data.message || 'Failed to create Paystack settlement subaccount' });
+      }
+      subaccountCode = data.data.subaccount_code;
+    }
+
+    const payoutRecord = {
+      host_id: hostId,
+      subaccount_code: subaccountCode,
+      bank_code: bankCode,
+      bank_name: bankName || 'Bank',
+      account_number: accountNumber,
+      account_name: accountName || 'Verified Host',
+      percentage_charge: 10,
+      updated_at: new Date().toISOString()
+    };
+
+    hostPayoutSettings.set(hostId, payoutRecord);
+
+    if (supabase) {
+      try {
+        await supabase.from('profiles').update({
+          subaccount_code: subaccountCode
+        }).eq('id', hostId);
+      } catch (_) {}
+    }
+
+    res.json({
+      success: true,
+      message: 'Bank payout account connected successfully! All sales will automatically settle directly to your bank account with Rimostage 10% commission split.',
+      payoutSettings: payoutRecord
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error setting up payout subaccount' });
+  }
+});
+
+/**
+ * 4. Get Host Payout Settings
+ * GET /api/payouts/settings/:hostId
+ */
+app.get('/api/payouts/settings/:hostId', async (req, res) => {
+  try {
+    const { hostId } = req.params;
+    const settings = hostPayoutSettings.get(hostId);
+    if (settings) {
+      return res.json({ connected: true, settings });
+    }
+
+    if (supabase) {
+      const { data: prof } = await supabase.from('profiles').select('subaccount_code').eq('id', hostId).single();
+      if (prof?.subaccount_code) {
+        return res.json({
+          connected: true,
+          settings: {
+            host_id: hostId,
+            subaccount_code: prof.subaccount_code,
+            bank_name: 'Verified Nigerian Bank',
+            account_name: 'Connected Host',
+            account_number: '••••••••••',
+            percentage_charge: 10
+          }
+        });
+      }
+    }
+
+    res.json({ connected: false });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -2798,6 +4159,143 @@ app.post('/api/log-client-error', (req, res) => {
   console.error(`[Frontend Error Telemetry] ${message} | Source: ${source}:${lineno}:${colno} | URL: ${url}`);
   if (stack) console.error(`Stack: ${stack}`);
   res.json({ received: true });
+});
+
+// ===== COURSE REVIEWS & RATINGS =====
+const reviewsStore = new Map(); // fallback: courseId -> [reviews]
+
+app.post('/api/courses/:id/reviews', async (req, res) => {
+  const courseId = req.params.id;
+  const { userId, rating, reviewText } = req.body || {};
+  if (!userId || !rating) return res.status(400).json({ error: 'userId and rating required' });
+  const ratingNum = parseInt(rating, 10);
+  if (ratingNum < 1 || ratingNum > 5) return res.status(400).json({ error: 'Rating must be between 1 and 5' });
+
+  try {
+    if (supabase) {
+      const { data: existing } = await supabase
+        .from('course_reviews').select('id').eq('course_id', courseId).eq('user_id', userId).maybeSingle();
+      if (existing) {
+        const { data, error } = await supabase.from('course_reviews')
+          .update({ rating: ratingNum, review_text: reviewText || '', updated_at: new Date().toISOString() })
+          .eq('course_id', courseId).eq('user_id', userId).select().single();
+        if (error) throw error;
+        return res.json({ review: data, updated: true });
+      }
+      const { data, error } = await supabase.from('course_reviews')
+        .insert({ course_id: courseId, user_id: userId, rating: ratingNum, review_text: reviewText || '' })
+        .select().single();
+      if (error) throw error;
+      return res.json({ review: data });
+    }
+  } catch (err) {
+    console.warn('Supabase review insert error, using in-memory store:', err.message);
+  }
+
+  // Fallback
+  const list = reviewsStore.get(courseId) || [];
+  const existingIndex = list.findIndex(r => r.user_id === userId);
+  const reviewObj = {
+    id: 'rev_' + Date.now(),
+    course_id: courseId,
+    user_id: userId,
+    rating: ratingNum,
+    review_text: reviewText || '',
+    created_at: new Date().toISOString(),
+    profiles: { full_name: 'Verified Student' }
+  };
+  if (existingIndex >= 0) {
+    list[existingIndex] = { ...list[existingIndex], rating: ratingNum, review_text: reviewText || '' };
+  } else {
+    list.unshift(reviewObj);
+  }
+  reviewsStore.set(courseId, list);
+  res.json({ review: reviewObj });
+});
+
+app.get('/api/courses/:id/reviews', async (req, res) => {
+  const courseId = req.params.id;
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from('course_reviews')
+        .select('id, rating, review_text, created_at, user_id, profiles(full_name, avatar_url)')
+        .eq('course_id', courseId).order('created_at', { ascending: false });
+      if (!error && data) {
+        const avg = data.length ? (data.reduce((s, r) => s + r.rating, 0) / data.length).toFixed(1) : '0.0';
+        return res.json({ reviews: data, averageRating: avg, totalCount: data.length });
+      }
+    }
+  } catch (err) {
+    console.warn('Supabase review fetch error, using in-memory store:', err.message);
+  }
+
+  const list = reviewsStore.get(courseId) || [];
+  const avg = list.length ? (list.reduce((s, r) => s + r.rating, 0) / list.length).toFixed(1) : '0.0';
+  res.json({ reviews: list, averageRating: avg, totalCount: list.length });
+});
+
+// ===== NOTIFICATIONS SYSTEM =====
+const notificationsStore = new Map(); // in-memory fallback: userId -> [notifications]
+
+function getOrInitNotifs(userId) {
+  if (!notificationsStore.has(userId)) notificationsStore.set(userId, []);
+  return notificationsStore.get(userId);
+}
+
+app.get('/api/notifications', async (req, res) => {
+  const { userId, limit = 30 } = req.query;
+  if (!userId) return res.status(400).json({ error: 'userId required' });
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from('notifications')
+        .select('*').eq('user_id', userId)
+        .order('created_at', { ascending: false }).limit(parseInt(limit, 10));
+      if (!error && data) {
+        const unreadCount = data.filter(n => !n.is_read).length;
+        return res.json({ notifications: data, unreadCount });
+      }
+    }
+  } catch (err) {
+    console.warn('Supabase notif fetch error, using in-memory store:', err.message);
+  }
+
+  const list = getOrInitNotifs(userId).slice(0, parseInt(limit, 10));
+  res.json({ notifications: list, unreadCount: list.filter(n => !n.is_read).length });
+});
+
+app.post('/api/notifications/:id/read', async (req, res) => {
+  const notifId = req.params.id;
+  const { userId } = req.body || {};
+  try {
+    if (supabase) {
+      await supabase.from('notifications').update({ is_read: true }).eq('id', notifId);
+      return res.json({ success: true });
+    }
+  } catch (err) {
+    console.warn('Supabase notif read error, using in-memory store:', err.message);
+  }
+  if (userId) {
+    const list = getOrInitNotifs(userId);
+    const n = list.find(item => item.id === notifId);
+    if (n) n.is_read = true;
+  }
+  res.json({ success: true });
+});
+
+app.post('/api/notifications/mark-all-read', async (req, res) => {
+  const { userId } = req.body || {};
+  if (!userId) return res.status(400).json({ error: 'userId required' });
+  try {
+    if (supabase) {
+      await supabase.from('notifications').update({ is_read: true }).eq('user_id', userId).eq('is_read', false);
+      return res.json({ success: true });
+    }
+  } catch (err) {
+    console.warn('Supabase mark-all-read error, using in-memory store:', err.message);
+  }
+  const list = getOrInitNotifs(userId);
+  list.forEach(n => { n.is_read = true; });
+  res.json({ success: true });
 });
 
 // Fallback route for SPA

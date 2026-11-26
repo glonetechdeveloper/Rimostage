@@ -6,41 +6,193 @@
   <title>Live Stage Room — Rimostage</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="icon" type="image/png" href="logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    /* Live Stage Specialized Studio Styles */
+    body {
+      background-color: #030712;
+      color: #f1f5f9;
+      font-family: 'Nunito', sans-serif;
+      overflow: hidden;
+      margin: 0;
+      padding: 0;
+    }
+    .room-header {
+      background: #091326;
+      border-bottom: 1px solid #1e293b;
+      padding: 0.65rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      box-sizing: border-box;
+      gap: 1rem;
+    }
+    .room-live-pill {
+      background: #ef4444;
+      color: #ffffff;
+      font-size: 0.68rem;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      animation: livePulse 2s infinite;
+    }
+    @keyframes livePulse {
+      0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
+      70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+    .room-timer-badge {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+      padding: 0.25rem 0.75rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .room-meta-group {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .stage-reactions-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: rgba(15, 23, 42, 0.85);
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .btn-reaction {
+      background: none;
+      border: none;
+      font-size: 1.15rem;
+      cursor: pointer;
+      padding: 0.2rem 0.35rem;
+      border-radius: 6px;
+      transition: transform 0.15s ease;
+      line-height: 1;
+    }
+    .btn-reaction:hover {
+      transform: scale(1.3);
+      background: rgba(255, 255, 255, 0.15);
+    }
+    .preset-card-item {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 0.85rem;
+      margin-bottom: 0.75rem;
+      transition: all 0.2s ease;
+    }
+    .preset-card-item.active {
+      border-color: #38bdf8;
+      background: #0b1a38;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.3);
+    }
+    .private-notepad {
+      width: 100%;
+      height: 220px;
+      background: #0b1120;
+      color: #e2e8f0;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 0.85rem;
+      font-family: inherit;
+      font-size: 0.88rem;
+      resize: vertical;
+      line-height: 1.5;
+      box-sizing: border-box;
+    }
+    .private-notepad:focus {
+      outline: none;
+      border-color: #3b82f6;
+    }
+    .hand-raise-toast {
+      position: absolute;
+      top: 1rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e3a8a;
+      color: #ffffff;
+      padding: 0.65rem 1.25rem;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      border: 1px solid #60a5fa;
+      z-index: 100;
+      display: none;
+      animation: bounce 0.4s ease;
+    }
+  </style>
 </head>
-<body style="overflow: hidden;">
+<body>
   <!-- Reconnecting Banner -->
   <div id="reconnecting-banner" class="floating-banner banner-reconnecting" style="display: none;">
     <span>Reconnecting to classroom... Checking connection</span>
   </div>
+
+  <!-- Hand Raise Floating Alert -->
+  <div id="hand-raise-toast" class="hand-raise-toast">
+    <span id="hand-raise-msg"> An attendee raised their hand</span>
+  </div>
+
   <!-- Room Navigation / Header -->
-  <header class="navbar" style="padding: 0.5rem 1rem;">
-    <div style="display: flex; align-items: center; gap: 1rem;">
-      <a href="index.html" class="brand" title="Rimostage">
-        <img src="logo.png" alt="Rimostage">
+  <header class="room-header">
+    <div style="display: flex; align-items: center; gap: 0.85rem;">
+      <a href="index.html" class="brand" title="Rimostage Home" style="display: flex; align-items: center;">
+        <img src="logo.png" alt="Rimostage" style="height: 28px;">
       </a>
       <div>
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <h2 id="room-title" style="font-size: 1.05rem; font-weight: 700;">Live Classroom</h2>
-          <span class="badge-role badge-student" style="font-size: 0.7rem; padding: 0.1rem 0.4rem;">LIVE</span>
+          <span class="room-live-pill">● LIVE STAGE</span>
+          <h2 id="room-title" style="font-size: 1.05rem; font-weight: 800; color: #ffffff; margin: 0; line-height: 1.2;">Live Classroom</h2>
         </div>
-        <div id="course-name" style="font-size: 0.75rem; color: var(--text-muted);">Loading course...</div>
+        <div id="course-name" style="font-size: 0.75rem; color: #94a3b8; margin-top: 0.15rem;">Interactive Masterclass</div>
       </div>
     </div>
 
-    <div style="display: flex; align-items: center; gap: 0.75rem;">
-      <!-- Low-Bandwidth Network Indicator -->
-      <span id="recording-badge" class="badge-rec" style="display: none;">REC</span>
+    <!-- Center Session Status Indicators -->
+    <div class="room-meta-group hide-mobile">
+      <div class="room-timer-badge" title="Session Duration">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+        <span id="session-timer">00:00:00</span>
+      </div>
+      <div class="room-timer-badge" title="Active Attendees">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+        <span id="attendee-count">1</span> Viewers
+      </div>
+      <span id="recording-badge" class="badge-rec" style="display: none; background: #dc2626; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.2rem 0.5rem; border-radius: 4px;">● REC</span>
+    </div>
 
-      <div class="net-indicator">
-        <span class="net-dot" id="net-quality-dot"></span>
+    <!-- Right Controls -->
+    <div style="display: flex; align-items: center; gap: 0.65rem;">
+      <!-- Low-Bandwidth Network Indicator -->
+      <div class="net-indicator" style="background: rgba(255,255,255,0.06); padding: 0.35rem 0.65rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.1); font-size: 0.75rem; color: #cbd5e1; display: inline-flex; align-items: center; gap: 0.35rem;">
+        <span class="net-dot" id="net-quality-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #10b981;"></span>
         <span id="net-quality-label">Optimal</span>
       </div>
 
-      <button id="btn-low-data" class="btn btn-secondary btn-sm" style="display: none;" title="Pause video to save mobile data">
-        Audio-Only Mode
+      <button id="btn-fullscreen" class="btn btn-secondary btn-sm" title="Toggle Fullscreen Video" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.4rem 0.75rem; border-radius: 999px;">
+         Cinema Mode
       </button>
 
-      <button id="btn-leave-room" class="btn btn-danger btn-sm">
+      <button id="btn-low-data" class="btn btn-secondary btn-sm" style="display: none; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-size: 0.8rem; padding: 0.4rem 0.75rem; border-radius: 999px;" title="Pause video to save mobile data">
+        Audio-Only
+      </button>
+
+      <button id="btn-leave-room" class="btn btn-danger btn-sm" style="font-weight: 700; border-radius: 999px; padding: 0.4rem 0.95rem; font-size: 0.82rem;">
         Leave Room
       </button>
     </div>
@@ -51,50 +203,59 @@
     <!-- Left: Stage Compositor & Video Viewport -->
     <div class="stage-area">
       <!-- Consent Notice for Students -->
-      <div id="student-consent-notice" class="consent-toast" style="display: none;">
+      <div id="student-consent-notice" class="consent-toast" style="display: none; position: absolute; top: 1rem; left: 1rem; right: 1rem; z-index: 20; background: rgba(15,23,42,0.92); border: 1px solid #3b82f6; border-radius: 10px; padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center;">
         <div>
-          <strong style="font-size: 0.85rem;">Session Recording Active</strong>
-          <div style="font-size: 0.75rem; color: var(--text-secondary);">This live class is being recorded for student replays.</div>
+          <strong style="font-size: 0.85rem; color: #60a5fa;">● Session Recording Active</strong>
+          <div style="font-size: 0.75rem; color: #cbd5e1;">This live masterclass is being recorded for student replay access.</div>
         </div>
-        <button class="btn btn-secondary btn-sm" id="btn-dismiss-consent" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;">I Understand</button>
+        <button class="btn btn-secondary btn-sm" id="btn-dismiss-consent" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;">I Understand</button>
       </div>
 
-      <div class="stage-viewport">
+      <div class="stage-viewport" id="stage-viewport-area">
         <!-- Low data mode notice for students -->
-        <div id="low-data-banner" style="display: none; position: absolute; z-index: 10; background: rgba(17, 24, 39, 0.9); padding: 1rem 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-color); text-align: center;">
-          <div style="font-size: 0.85rem; font-weight: 700; color: var(--accent-secondary); margin-bottom: 0.25rem;">LOW-DATA STREAM</div>
-          <strong style="color: var(--accent-secondary);">Audio-Only Mode Active</strong>
-          <p style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.2rem;">Streaming audio only to conserve your mobile data.</p>
+        <div id="low-data-banner" style="display: none; position: absolute; z-index: 10; background: rgba(17, 24, 39, 0.92); padding: 1.25rem 1.75rem; border-radius: 14px; border: 1px solid #3b82f6; text-align: center;">
+          <div style="font-size: 0.85rem; font-weight: 800; color: #60a5fa; margin-bottom: 0.25rem;">LOW-DATA MODE ACTIVE</div>
+          <p style="font-size: 0.82rem; color: #cbd5e1; margin: 0;">Streaming clear audio while conserving your mobile internet data.</p>
         </div>
 
         <!-- Host Canvas (Composited Stage) -->
-        <canvas id="stage-canvas" style="display: none;"></canvas>
+        <canvas id="stage-canvas" style="display: none; border-radius: 12px;"></canvas>
 
         <!-- Student Stream Player -->
-        <video id="student-video-element" autoplay playsinline style="display: none;"></video>
+        <video id="student-video-element" autoplay playsinline style="display: none; border-radius: 12px;"></video>
       </div>
 
       <!-- Stage Bottom Toolbar -->
       <div class="stage-controls-bar">
         <!-- Host Media Buttons -->
         <div class="stage-controls-group" id="host-media-toolbar" style="display: none;">
-          <button id="btn-toggle-mic" class="btn btn-secondary btn-sm">Mic</button>
-          <button id="btn-toggle-cam" class="btn btn-secondary btn-sm">Cam</button>
-          <button id="btn-toggle-screen" class="btn btn-secondary btn-sm">Share Screen</button>
+          <button id="btn-toggle-mic" class="btn btn-secondary btn-sm" style="border-radius: 999px;"> Mic</button>
+          <button id="btn-toggle-cam" class="btn btn-secondary btn-sm" style="border-radius: 999px;"> Cam</button>
+          <button id="btn-toggle-screen" class="btn btn-secondary btn-sm" style="border-radius: 999px;"> Share Screen</button>
           
-          <label class="form-switch" id="host-record-switch-container" style="margin-left: 0.5rem; cursor: pointer;" title="Toggle live session recording">
+          <label class="form-switch" id="host-record-switch-container" style="margin-left: 0.35rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem;" title="Toggle live session recording">
             <input type="checkbox" id="host-record-toggle" checked>
-            <span style="font-size: 0.8rem; font-weight: 600;">Record</span>
+            <span style="font-size: 0.8rem; font-weight: 700; color: #cbd5e1;">Record</span>
           </label>
         </div>
 
         <!-- Layout presets (Host only) -->
         <div class="stage-controls-group" id="host-controls-panel" style="display: none;">
-          <span style="font-size: 0.75rem; color: var(--text-muted); margin-right: 0.25rem;">Stage:</span>
-          <button class="btn btn-primary btn-sm btn-layout" data-layout="speaker_full" title="Full speaker camera">Speaker</button>
-          <button class="btn btn-secondary btn-sm btn-layout" data-layout="screen_pip" title="Screen share with camera PiP">Screen + PiP</button>
-          <button class="btn btn-secondary btn-sm btn-layout" data-layout="side_by_side" title="Side by Side split">Side by Side</button>
-          <button class="btn btn-secondary btn-sm btn-layout" data-layout="screen_full" title="Screen only">Screen Only</button>
+          <span style="font-size: 0.75rem; color: #94a3b8; font-weight: 700;">Layout:</span>
+          <button class="btn btn-primary btn-sm btn-layout" data-layout="speaker_full" title="Full speaker camera" style="border-radius: 999px; font-size: 0.78rem; padding: 0.3rem 0.75rem;">Speaker</button>
+          <button class="btn btn-secondary btn-sm btn-layout" data-layout="screen_pip" title="Screen share with camera PiP" style="border-radius: 999px; font-size: 0.78rem; padding: 0.3rem 0.75rem;">Screen + PiP</button>
+          <button class="btn btn-secondary btn-sm btn-layout" data-layout="side_by_side" title="Side by Side split" style="border-radius: 999px; font-size: 0.78rem; padding: 0.3rem 0.75rem;">Side by Side</button>
+          <button class="btn btn-secondary btn-sm btn-layout" data-layout="screen_full" title="Screen only" style="border-radius: 999px; font-size: 0.78rem; padding: 0.3rem 0.75rem;">Screen Only</button>
+        </div>
+
+        <!-- Quick Live Reactions Bar (Host & Attendees) -->
+        <div class="stage-reactions-dock">
+          <button class="btn-reaction" data-emoji="Applaud" title="Clap">Applaud</button>
+          <button class="btn-reaction" data-emoji="Fire" title="Fire">Fire</button>
+          <button class="btn-reaction" data-emoji="Insight" title="Insight">Insight</button>
+          <button class="btn-reaction" data-emoji="Heart" title="Love">Heart</button>
+          <button class="btn-reaction" data-emoji="Celebrate" title="Celebrate">Celebrate</button>
+          <button class="btn-reaction" id="btn-raise-hand" data-emoji="" title="Raise Hand" style="font-size: 0.95rem; font-weight: 700; color: #60a5fa;"> Raise Hand</button>
         </div>
       </div>
     </div>
@@ -102,69 +263,195 @@
     <!-- Right: Sidebar (Chat, Notes & Resources, Overlays) -->
     <div class="room-sidebar">
       <div class="sidebar-tabs">
-        <button class="tab-btn active" data-tab="tab-chat">Chat</button>
-        <button class="tab-btn" data-tab="tab-notes">Notes & Resources</button>
-        <button class="tab-btn" id="tab-overlays-btn" data-tab="tab-overlays" style="display: none;">Overlays</button>
+        <button class="tab-btn active" data-tab="tab-chat"> Live Chat</button>
+        <button class="tab-btn" data-tab="tab-notes"> Notes &amp; Files</button>
+        <button class="tab-btn" id="tab-overlays-btn" data-tab="tab-overlays" style="display: none;"> Studio Effects</button>
       </div>
 
-      <!-- Chat Pane -->
-      <div id="tab-chat" class="tab-content active">
-        <div id="chat-messages-container" class="chat-messages">
-          <div style="color: var(--text-muted); font-size: 0.8rem; text-align: center; margin: 1rem 0;">
-            Welcome to the live chat! Sub-second messages are sent directly through LiveKit.
+      <!-- 1. Chat Pane -->
+      <div id="tab-chat" class="tab-content active" style="padding: 0; display: flex; flex-direction: column;">
+        <!-- Chat filter buttons -->
+        <div style="display: flex; gap: 0.5rem; padding: 0.65rem 1rem; border-bottom: 1px solid var(--border-color); background: var(--bg-surface);">
+          <button class="filter-pill active" id="chat-filter-all" style="font-size: 0.75rem; padding: 0.25rem 0.75rem;">All Messages</button>
+          <button class="filter-pill" id="chat-filter-questions" style="font-size: 0.75rem; padding: 0.25rem 0.75rem;"> Questions Only</button>
+        </div>
+
+        <div id="chat-messages-container" class="chat-messages" style="flex: 1; overflow-y: auto; padding: 1rem;">
+          <div style="color: var(--text-muted); font-size: 0.8rem; text-align: center; margin: 0.5rem 0;">
+             Welcome to the live classroom! Ask questions or share thoughts below.
           </div>
         </div>
-        <div class="chat-input-bar">
-          <input type="text" id="chat-input" class="form-control" placeholder="Ask a question or comment..." style="font-size: 0.85rem; padding: 0.5rem 0.75rem;">
-          <button id="chat-send-btn" class="btn btn-primary btn-sm">Send</button>
+
+        <div class="chat-input-bar" style="padding: 0.85rem; border-top: 1px solid var(--border-color); background: var(--bg-surface);">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem; font-size: 0.75rem; color: var(--text-secondary);">
+            <label style="display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
+              <input type="checkbox" id="chat-is-question">
+              <span>Mark as question for host</span>
+            </label>
+            <span style="font-size: 0.72rem; color: var(--text-muted);">Press Enter ↵ to send</span>
+          </div>
+          <div style="display: flex; gap: 0.5rem;">
+            <input type="text" id="chat-input" class="form-control" placeholder="Type a message or question..." style="font-size: 0.88rem; padding: 0.55rem 0.85rem; border-radius: 999px;">
+            <button id="chat-send-btn" class="btn btn-primary btn-sm" style="border-radius: 999px; padding: 0 1.25rem; font-weight: 700;">Send</button>
+          </div>
         </div>
       </div>
 
-      <!-- Notes & Resources Pane -->
+      <!-- 2. Notes & Resources Pane -->
       <div id="tab-notes" class="tab-content">
+        <!-- Private Student Scratchpad -->
+        <div style="margin-bottom: 1.5rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+            <strong style="font-size: 0.88rem; color: var(--navy-dark); display: flex; align-items: center; gap: 0.35rem;">
+              <span></span> My Personal Class Notes
+            </strong>
+            <button id="btn-export-notes" class="btn btn-secondary btn-sm" style="font-size: 0.75rem; padding: 0.2rem 0.6rem; border-radius: 999px;">
+               Export .txt
+            </button>
+          </div>
+          <textarea id="private-class-notes" class="private-notepad" placeholder="Jot down key takeaways, code snippets, or ideas during this live session... (auto-saved)"></textarea>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.4rem; font-size: 0.72rem; color: var(--text-muted);">
+            <span id="notes-save-status">Saved automatically</span>
+            <span id="notes-word-count">0 words</span>
+          </div>
+        </div>
+
+        <!-- Shared Course Materials & Live Handouts -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+          <strong style="font-size: 0.88rem; color: var(--navy-dark);">Course Handouts &amp; Shared Links</strong>
+        </div>
         <div id="notes-resources-container">
           <!-- Populated by notes.js -->
         </div>
       </div>
 
-      <!-- Host Overlays Control Pane -->
+      <!-- 3. Host Overlays & Visual Effects Control Pane -->
       <div id="tab-overlays" class="tab-content">
-        <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 1rem; color: var(--text-primary);">
-          Live Stage Overlays
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+          <span style="font-weight: 800; font-size: 0.92rem; color: var(--navy-dark); display: flex; align-items: center; gap: 0.4rem;">
+            <span></span> Broadcast On-Screen Visuals
+          </span>
+          <button id="btn-clear-stage-overlays" class="btn btn-secondary btn-sm" style="font-size: 0.72rem; padding: 0.2rem 0.55rem; border-radius: 999px;">
+            Clear All Stage Overlays
+          </button>
         </div>
 
-        <!-- Lower Third Control -->
-        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 0.85rem; margin-bottom: 1rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-            <strong style="font-size: 0.85rem;">Lower Third Graphic</strong>
-            <label class="form-switch">
-              <input type="checkbox" id="toggle-lower-third">
-              <span style="font-size: 0.8rem;">Show</span>
-            </label>
+        <!-- 3A. Interactive Concept & Definition Creator -->
+        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1.1rem; margin-bottom: 1.25rem;">
+          <div style="font-weight: 700; font-size: 0.85rem; color: var(--navy-dark); margin-bottom: 0.6rem;">
+             Live Concept / Term Callout
           </div>
+          <div class="form-row form-row-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.5rem;">
+            <div>
+              <label class="form-label" style="font-size: 0.72rem;">Callout Tag</label>
+              <select id="concept-tag-select" class="form-control" style="font-size: 0.8rem; padding: 0.35rem 0.5rem;">
+                <option value="DEFINITION">Insight Definition</option>
+                <option value="KEY CONCEPT"> Key Concept</option>
+                <option value="FORMULA"> Formula / Rule</option>
+                <option value="TAKEAWAY"> Takeaway</option>
+                <option value="QUIZ QUESTION">Fire Quiz / Choice</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" style="font-size: 0.72rem;">Visual Theme</label>
+              <select id="concept-theme-select" class="form-control" style="font-size: 0.8rem; padding: 0.35rem 0.5rem;">
+                <option value="tech">Tech Cyan (YouTube)</option>
+                <option value="gold">Gold Masterclass</option>
+                <option value="cyber">Cyber Neon</option>
+                <option value="emerald">Emerald Green</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-group" style="margin-bottom: 0.5rem;">
-            <label class="form-label" style="font-size: 0.75rem;">Speaker / Host Name</label>
-            <input type="text" id="lower-third-name" class="form-control" placeholder="Your Name" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+            <label class="form-label" style="font-size: 0.72rem;">Term / Headline Title</label>
+            <input type="text" id="concept-title-input" class="form-control" placeholder="e.g. Asynchronous Programming" style="font-size: 0.82rem; padding: 0.45rem 0.65rem;">
           </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label" style="font-size: 0.75rem;">Topic / Title</label>
-            <input type="text" id="lower-third-title" class="form-control" placeholder="Today's Session Title" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+
+          <div class="form-group" style="margin-bottom: 0.5rem;">
+            <label class="form-label" style="font-size: 0.72rem;">Explanation / Definition Text</label>
+            <textarea id="concept-text-input" class="form-control" rows="2" placeholder="e.g. Code execution that does not block the main thread..." style="font-size: 0.82rem; padding: 0.45rem 0.65rem; resize: vertical;"></textarea>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 0.75rem;">
+            <label class="form-label" style="font-size: 0.72rem;">Options / Choices (Optional, comma-separated)</label>
+            <input type="text" id="concept-options-input" class="form-control" placeholder="e.g. A) Non-blocking, B) Synchronous" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+          </div>
+
+          <div style="display: flex; gap: 0.5rem;">
+            <button id="btn-push-concept-live" class="btn btn-primary btn-sm" style="flex: 1; font-weight: 700; border-radius: 999px;">
+               Push Live to Video Stage
+            </button>
+            <button id="btn-save-as-preset" class="btn btn-secondary btn-sm" style="border-radius: 999px;" title="Save into Quick Presets Deck">
+              + Save Preset
+            </button>
           </div>
         </div>
 
-        <!-- Top Announcement Banner -->
-        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 0.85rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-            <strong style="font-size: 0.85rem;">Top Announcement Banner</strong>
-            <label class="form-switch">
-              <input type="checkbox" id="toggle-banner">
-              <span style="font-size: 0.8rem;">Show</span>
-            </label>
+        <!-- 3B. Quick-Tap Preset Masterclass Deck -->
+        <div style="margin-bottom: 1.25rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+            <strong style="font-size: 0.82rem; color: var(--navy-dark);"> Quick-Tap Concept Cards</strong>
+            <span style="font-size: 0.72rem; color: var(--text-muted);">Tap to show live on stage</span>
           </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <input type="text" id="banner-text" class="form-control" placeholder="e.g. Q&A session starts at 4:30 PM" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+          <div id="preset-cards-container">
+            <!-- Dynamically populated preset cards -->
           </div>
         </div>
+
+        <!-- 3C. Broadcast News Ticker -->
+        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1rem; margin-bottom: 1.25rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+            <strong style="font-size: 0.82rem; color: var(--navy-dark);"> Live Bottom News Ticker</strong>
+            <label class="form-switch" style="cursor: pointer;">
+              <input type="checkbox" id="toggle-ticker">
+              <span style="font-size: 0.75rem; font-weight: 700;">Show</span>
+            </label>
+          </div>
+          <input type="text" id="ticker-text" class="form-control" placeholder="e.g. Q&A session starts at 4:30 PM • Ask in Chat!" style="font-size: 0.8rem; padding: 0.45rem 0.65rem;">
+        </div>
+
+        <!-- 3D. Speaker Lower Third Banner -->
+        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+            <strong style="font-size: 0.82rem; color: var(--navy-dark);"> Speaker Lower-Third Banner</strong>
+            <label class="form-switch" style="cursor: pointer;">
+              <input type="checkbox" id="toggle-lower-third">
+              <span style="font-size: 0.75rem; font-weight: 700;">Show</span>
+            </label>
+          </div>
+          <div class="form-group" style="margin-bottom: 0.4rem;">
+            <input type="text" id="lower-third-name" class="form-control" placeholder="Host / Speaker Name" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <input type="text" id="lower-third-title" class="form-control" placeholder="Topic / Masterclass Title" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Guest Join Modal (Zoom / YouTube Style) -->
+  <div id="modal-guest-join" class="modal modal-overlay" style="display: none;">
+    <div class="modal-dialog modal-content" style="max-width: 440px; text-align: center; background: #0f172a; border: 1px solid #1e293b; color: #ffffff; padding: 2.25rem 2rem; border-radius: 20px; box-shadow: 0 25px 60px rgba(0,0,0,0.6);">
+      <div style="width: 60px; height: 60px; border-radius: 50%; background: rgba(59, 130, 246, 0.15); color: #3b82f6; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.25rem auto;">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+      </div>
+      <h3 style="font-size: 1.35rem; font-weight: 800; margin: 0 0 0.5rem 0; color: #ffffff;">Join Meeting as Guest</h3>
+      <p style="font-size: 0.85rem; color: #94a3b8; margin: 0 0 1.5rem 0; line-height: 1.5;">
+        You don't need an account to join this live stage. Enter your name as you'd like it to appear to the facilitator and peers.
+      </p>
+      <form id="form-guest-join">
+        <div class="form-group" style="text-align: left; margin-bottom: 1.25rem;">
+          <label class="form-label" for="guest-name-input" style="color: #cbd5e1; font-size: 0.82rem; font-weight: 700;">Your Full Name or Display Name</label>
+          <input type="text" id="guest-name-input" class="form-control" placeholder="e.g. Alex Johnson" required style="background: #1e293b; border: 1px solid #334155; color: #ffffff; font-size: 0.95rem; padding: 0.65rem 0.85rem; border-radius: 10px;">
+        </div>
+        <button type="submit" id="btn-submit-guest-join" class="btn btn-primary" style="width: 100%; font-size: 0.95rem; font-weight: 800; padding: 0.75rem; border-radius: 999px;">
+          Join Meeting &rarr;
+        </button>
+      </form>
+      <div style="margin-top: 1.25rem; font-size: 0.8rem; color: #64748b;">
+        Have an account? <a href="/login.html" style="color: #60a5fa; text-decoration: none; font-weight: 600;">Sign in here</a>
       </div>
     </div>
   </div>

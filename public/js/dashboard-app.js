@@ -5,6 +5,7 @@
 
 import { getSupabase, getCurrentUser, getApiBaseUrl, parseJsonResponse, apiFetch } from './supabase.js';
 import { validateStrongPassword } from './auth.js';
+import { initInactivityAutoLogout } from './inactivity.js';
 
 let currentUser = null;
 let currentRole = 'student';
@@ -59,6 +60,9 @@ export async function initDashboardApp() {
   setupStudioHosting();
   setupCourseCreation();
   setupCohortsManager();
+  setupHostPayoutSettings();
+  setupWalletManager();
+  setupNotificationsManager();
 
   // Load initial view from URL hash or default to overview
   const hash = window.location.hash.replace('#', '') || 'overview';
@@ -66,12 +70,61 @@ export async function initDashboardApp() {
 
   // Load initial data
   loadOverviewData();
+  loadWalletData();
+
+  // Start automatic inactivity logout monitor
+  initInactivityAutoLogout();
+}
+
+// Reusable image upload helper -> /api/upload/image
+async function uploadImageFile(file, statusEl = null) {
+  if (!file) return null;
+  if (statusEl) statusEl.textContent = 'Uploading...';
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+
+  const { res, data } = await apiFetch('/api/upload/image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fileName: file.name,
+      mimeType: file.type,
+      dataBase64: dataUrl
+    })
+  });
+
+  if (!res.ok || !data?.url) {
+    if (statusEl) statusEl.textContent = 'Upload failed';
+    throw new Error(data?.error || 'Image upload failed');
+  }
+  if (statusEl) statusEl.textContent = 'Uploaded';
+  return data.url;
+}
+
+async function uploadMultipleImages(fileList, statusEl = null) {
+  const files = Array.from(fileList || []).slice(0, 8);
+  if (files.length === 0) return [];
+  if (statusEl) statusEl.textContent = `Uploading ${files.length} image(s)...`;
+  const urls = [];
+  for (const f of files) {
+    try {
+      const url = await uploadImageFile(f);
+      if (url) urls.push(url);
+    } catch (_) {}
+  }
+  if (statusEl) statusEl.textContent = `${urls.length} image(s) uploaded`;
+  return urls;
 }
 
 // --- 2. USER PROFILE & TOPBAR UI ---
 function renderUserProfileUI() {
   const name = currentUser.profile?.full_name || currentUser.user.email.split('@')[0];
   const role = currentRole;
+  const avatarUrl = currentUser.profile?.avatar_url;
 
   // Sidebar profile
   const userNameEl = document.getElementById('sidebar-user-name');
@@ -81,7 +134,21 @@ function renderUserProfileUI() {
   if (userNameEl) userNameEl.textContent = name;
   if (userRoleEl) userRoleEl.textContent = role === 'host' ? 'Instructor' : 'Learner';
   if (userAvatarEl) {
-    userAvatarEl.textContent = name.substring(0, 2).toUpperCase();
+    if (avatarUrl) {
+      userAvatarEl.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(name)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
+    } else {
+      userAvatarEl.textContent = name.substring(0, 2).toUpperCase();
+    }
+  }
+
+  // Account Settings circular preview
+  const previewEl = document.getElementById('settings-avatar-preview');
+  if (previewEl) {
+    if (avatarUrl) {
+      previewEl.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(name)}">`;
+    } else {
+      previewEl.textContent = name.substring(0, 2).toUpperCase();
+    }
   }
 
   // Topbar quick greeting
@@ -93,6 +160,10 @@ function renderUserProfileUI() {
 
 // --- 2.5 ROLE MODE SWITCHER (LEARNER <-> HOST) ---
 export function setRoleMode(mode, save = true) {
+  // Enforce learner restriction: non-hosts cannot enter Host / Studio mode
+  if (currentRole !== 'host' && mode === 'host') {
+    mode = 'learner';
+  }
   if (mode !== 'learner' && mode !== 'host') mode = 'learner';
   currentRoleMode = mode;
   if (save) {
@@ -125,25 +196,47 @@ function setupRoleSwitcher() {
   const btnLearner = document.getElementById('btn-role-learner');
   const btnHost = document.getElementById('btn-role-host');
 
-  // Initial mode determination:
-  let initialMode = localStorage.getItem('rimostage_active_role_mode');
+  // Learners cannot switch into Host Studio — turn Host button into Instructor Sign-Up suggestion
+  if (currentRole !== 'host') {
+    if (btnHost) {
+      btnHost.title = 'Sign up as an Instructor to unlock Hosting Studio';
+      btnHost.innerHTML = `<span class="role-btn-text">Teach (Sign Up)</span>`;
+      btnHost.addEventListener('click', () => {
+        window.location.href = '/login.html?mode=signup&role=host';
+      });
+    }
+    setRoleMode('learner', false);
+    if (btnLearner) {
+      btnLearner.addEventListener('click', () => setRoleMode('learner'));
+    }
+    return;
+  }
+
+  // For verified Hosts: allow switching between Learner & Host Studio
+  let initialMode = sessionStorage.getItem('rimostage_session_role_mode');
   if (!initialMode) {
     if (window.location.pathname.includes('host-dashboard')) {
       initialMode = 'host';
-    } else if (currentUser?.profile?.role === 'host') {
-      initialMode = 'host';
-    } else {
+    } else if (window.location.pathname.includes('student-dashboard')) {
       initialMode = 'learner';
+    } else {
+      initialMode = localStorage.getItem('rimostage_active_role_mode') || 'host';
     }
   }
 
   setRoleMode(initialMode, false);
 
   if (btnLearner) {
-    btnLearner.addEventListener('click', () => setRoleMode('learner'));
+    btnLearner.addEventListener('click', () => {
+      sessionStorage.setItem('rimostage_session_role_mode', 'learner');
+      setRoleMode('learner');
+    });
   }
   if (btnHost) {
-    btnHost.addEventListener('click', () => setRoleMode('host'));
+    btnHost.addEventListener('click', () => {
+      sessionStorage.setItem('rimostage_session_role_mode', 'host');
+      setRoleMode('host');
+    });
   }
 }
 
@@ -236,6 +329,8 @@ export function switchView(viewName) {
     loadLibraryData();
   } else if (viewName === 'billing') {
     loadBillingData();
+  } else if (viewName === 'wallet') {
+    loadWalletData();
   } else if (viewName === 'settings') {
     loadSettingsData();
   }
@@ -255,33 +350,98 @@ function setupNavigation() {
   });
 }
 
-// --- 5. SEARCH ENGINE (MEETS, COURSES, CLASSES) ---
+// --- 5. GLOBAL SEARCH ENGINE (COHORTS, COURSES, LIVE MEETS, IN-PERSON EVENTS) ---
 function setupSearchEngine() {
   const topbarInput = document.getElementById('topbar-search-input');
+  const topbarDropdown = document.getElementById('topbar-search-dropdown');
+  const topbarWrapper = document.getElementById('topbar-search-wrapper');
   const browseInput = document.getElementById('browse-search-input');
 
-  let debounceTimer = null;
-  const onInput = (e) => {
-    const query = e.target.value;
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      if (activeView !== 'browse') {
-        switchView('browse');
+  let dropdownTimer = null;
+  if (topbarInput && topbarDropdown) {
+    topbarInput.addEventListener('input', (e) => {
+      const q = e.target.value.trim();
+      clearTimeout(dropdownTimer);
+      if (!q) {
+        topbarDropdown.classList.remove('open');
+        topbarDropdown.innerHTML = '';
+        return;
       }
-      if (browseInput && browseInput !== e.target) {
-        browseInput.value = query;
-      }
-      triggerSearch(query);
-    }, 250);
-  };
+      dropdownTimer = setTimeout(async () => {
+        try {
+          const { data } = await apiFetch(`/api/meets/search?q=${encodeURIComponent(q)}&filter=all`);
+          const items = (data?.results || []).slice(0, 8);
+          if (items.length === 0) {
+            topbarDropdown.innerHTML = `<div style="padding: 1rem; text-align: center; font-size: 0.84rem; color: var(--text-muted);">No cohorts, courses, or events found for "${escapeHtml(q)}"</div>`;
+          } else {
+            const typeMap = {
+              cohort: 'COHORT',
+              course: 'COURSE',
+              event: 'IN-PERSON EVENT',
+              meet: 'LIVE MEET'
+            };
+            topbarDropdown.innerHTML = items.map(item => `
+              <a href="${escapeHtml(item.link)}" class="search-dropdown-item">
+                ${item.bannerUrl
+                  ? `<img src="${escapeHtml(item.bannerUrl)}" alt="" class="search-dropdown-thumb">`
+                  : `<div class="search-dropdown-thumb">${(typeMap[item.type] || 'ITEM').slice(0, 4)}</div>`}
+                <div style="flex: 1; min-width: 0;">
+                  <div style="font-size: 0.68rem; font-weight: 800; color: var(--blue-primary); letter-spacing: 0.04em;">${typeMap[item.type] || 'PROGRAM'}</div>
+                  <div style="font-weight: 700; font-size: 0.88rem; color: var(--navy-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(item.title)}</div>
+                  <div style="font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(item.venueAddress || item.creator || item.courseTitle || 'Rimostage')}</div>
+                </div>
+                <div style="font-weight: 800; font-size: 0.82rem; color: var(--navy-dark); flex-shrink: 0;">${formatPrice(item.priceKobo)}</div>
+              </a>
+            `).join('') + `
+              <div style="border-top: 1px solid var(--border-color); margin-top: 0.35rem; padding-top: 0.35rem; text-align: center;">
+                <button type="button" id="btn-view-all-search" class="btn btn-secondary btn-sm" style="width: 100%; font-size: 0.78rem;">View all results in Browse &rarr;</button>
+              </div>
+            `;
+            topbarDropdown.querySelector('#btn-view-all-search')?.addEventListener('click', () => {
+              topbarDropdown.classList.remove('open');
+              switchView('browse');
+              if (browseInput) browseInput.value = q;
+              triggerSearch(q, 'all');
+            });
+          }
+          topbarDropdown.classList.add('open');
+        } catch (_) {}
+      }, 220);
+    });
 
-  if (topbarInput) topbarInput.addEventListener('input', onInput);
-  if (browseInput) browseInput.addEventListener('input', onInput);
+    topbarInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        topbarDropdown.classList.remove('open');
+        const q = topbarInput.value.trim();
+        switchView('browse');
+        if (browseInput) browseInput.value = q;
+        triggerSearch(q, 'all');
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (topbarWrapper && !topbarWrapper.contains(e.target)) {
+        topbarDropdown.classList.remove('open');
+      }
+    });
+  }
+
+  let browseDebounce = null;
+  if (browseInput) {
+    browseInput.addEventListener('input', (e) => {
+      const query = e.target.value;
+      clearTimeout(browseDebounce);
+      browseDebounce = setTimeout(() => {
+        triggerSearch(query);
+      }, 250);
+    });
+  }
 
   // Filter pills
-  document.querySelectorAll('.filter-pill').forEach(pill => {
+  document.querySelectorAll('#browse-filter-pills .filter-pill').forEach(pill => {
     pill.addEventListener('click', () => {
-      document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('#browse-filter-pills .filter-pill').forEach(p => p.classList.remove('active'));
       pill.classList.add('active');
       const query = browseInput?.value || topbarInput?.value || '';
       triggerSearch(query, pill.dataset.filter);
@@ -294,13 +454,13 @@ async function triggerSearch(query = '', filter = null) {
   if (!resultsContainer) return;
 
   if (!filter) {
-    const activePill = document.querySelector('.filter-pill.active');
+    const activePill = document.querySelector('#browse-filter-pills .filter-pill.active');
     filter = activePill?.dataset.filter || 'all';
   }
 
   resultsContainer.innerHTML = `
     <div style="grid-column: 1 / -1; text-align: center; padding: 2.5rem; color: var(--text-muted);">
-      Searching live meets, classes, and courses...
+      Searching cohorts, courses, live meets, and events...
     </div>
   `;
 
@@ -318,42 +478,42 @@ async function triggerSearch(query = '', filter = null) {
       return;
     }
 
-    resultsContainer.innerHTML = results.map(item => {
-      const isMeet = item.type === 'meet';
-      const typeBadge = isMeet ? (item.isPrivate ? 'PRIVATE MEET' : 'LIVE MEET') : 'FULL COURSE';
-      const badgeClass = isMeet ? (item.isLive ? 'badge-student' : 'badge-host') : 'badge-host';
-      const priceBadge = formatPrice(item.priceKobo);
+    const labelMap = {
+      course: 'FULL COURSE',
+      cohort: 'COHORT / CIRCLE',
+      event: 'IN-PERSON EVENT',
+      meet: 'LIVE MEET'
+    };
 
-      let actionBtn = '';
-      if (isMeet) {
-        if (item.isPrivate) {
-          actionBtn = `<button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="window.openPasskeyPrompt('${escapeHtml(item.meetCode)}', '${escapeHtml(item.title)}')">Enter Passkey to Join</button>`;
-        } else {
-          actionBtn = `<a href="${item.link}" class="btn btn-primary btn-sm" style="width: 100%;">Join Live Stage</a>`;
-        }
-      } else {
-        actionBtn = `<a href="${item.link}" class="btn btn-primary btn-sm" style="width: 100%;">View Course Curriculum</a>`;
-      }
+    resultsContainer.innerHTML = results.map(item => {
+      const typeBadge = item.isPrivate ? 'PRIVATE MEET' : (labelMap[item.type] || 'PROGRAM');
+      const badgeClass = (item.type === 'cohort' || item.type === 'event') ? 'badge-student' : 'badge-host';
+      const priceBadge = formatPrice(item.priceKobo);
+      const ctaText = item.type === 'cohort' ? 'View Cohort & Join'
+        : item.type === 'event' ? 'Get Event Ticket'
+        : item.type === 'meet' ? 'View Meet & Join'
+        : 'View Course Curriculum';
 
       return `
-        <div class="card" style="box-shadow: var(--shadow-sm);">
+        <div class="card" style="box-shadow: var(--shadow-sm); overflow: hidden;">
+          ${item.bannerUrl ? `<img src="${escapeHtml(item.bannerUrl)}" alt="" style="width: 100%; height: 150px; object-fit: cover; border-bottom: 1px solid var(--border-color);">` : ''}
           <div class="card-header">
             <div>
               <span class="badge-role ${badgeClass}" style="margin-bottom: 0.5rem; display: inline-block;">${typeBadge}</span>
               <h3 class="card-title" style="font-size: 1.1rem;">${escapeHtml(item.title)}</h3>
               <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
-                ${isMeet ? `Code: <strong>${escapeHtml(item.meetCode || 'Open')}</strong>` : `Instructor: ${escapeHtml(item.creator)}`}
+                ${item.venueAddress ? `Venue: <strong>${escapeHtml(item.venueAddress)}</strong>` : (item.meetCode ? `Code: <strong>${escapeHtml(item.meetCode)}</strong>` : `By ${escapeHtml(item.creator || 'Instructor')}`)}
               </div>
             </div>
             <span style="font-size: 0.95rem; font-weight: 800; color: var(--navy-dark);">${priceBadge}</span>
           </div>
           <div class="card-body">
             <p style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
-              ${escapeHtml(item.description || (isMeet ? 'Interactive browser-composited stage session.' : 'Complete masterclass curriculum.'))}
+              ${escapeHtml(item.description || 'Interactive learning experience on Rimostage.')}
             </p>
           </div>
           <div class="card-footer">
-            ${actionBtn}
+            <a href="${escapeHtml(item.link)}" class="btn btn-primary btn-sm" style="width: 100%;">${ctaText}</a>
           </div>
         </div>
       `;
@@ -541,11 +701,44 @@ async function loadPromoCodes() {
   }
 }
 
-// --- 8. STUDIO HOSTING & COURSE CREATION (ANY USER CAN HOST) ---
+// --- 8. STUDIO HOSTING & COURSE CREATION (HOST ONLY) ---
 function setupStudioHosting() {
   const meetForm = document.getElementById('schedule-meet-form');
   const privateToggle = document.getElementById('meet-is-private-checkbox');
   const passkeyGroup = document.getElementById('meet-passkey-group');
+  const formatSelect = document.getElementById('new-meet-format');
+  const venueGroup = document.getElementById('new-meet-venue-group');
+  const bannerFileInput = document.getElementById('new-meet-banner-file');
+  const bannerStatus = document.getElementById('new-meet-banner-status');
+  const bannerUrlInput = document.getElementById('new-meet-banner-url');
+  const galleryFilesInput = document.getElementById('new-meet-gallery-files');
+  const galleryStatus = document.getElementById('new-meet-gallery-status');
+  let uploadedMeetGallery = [];
+
+  if (formatSelect && venueGroup) {
+    formatSelect.addEventListener('change', () => {
+      venueGroup.style.display = (formatSelect.value === 'in_person' || formatSelect.value === 'hybrid') ? 'block' : 'none';
+    });
+  }
+
+  if (bannerFileInput) {
+    bannerFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const url = await uploadImageFile(file, bannerStatus);
+        if (bannerUrlInput) bannerUrlInput.value = url;
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  }
+
+  if (galleryFilesInput) {
+    galleryFilesInput.addEventListener('change', async (e) => {
+      uploadedMeetGallery = await uploadMultipleImages(e.target.files, galleryStatus);
+    });
+  }
 
   if (privateToggle && passkeyGroup) {
     privateToggle.addEventListener('change', () => {
@@ -560,14 +753,26 @@ function setupStudioHosting() {
   if (meetForm) {
     meetForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (currentRole !== 'host') {
+        alert('Only Instructors can create events or live meets. Please sign up as an Instructor.');
+        window.location.href = '/login.html?mode=signup&role=host';
+        return;
+      }
       const titleInput = document.getElementById('new-meet-title');
       const timeInput = document.getElementById('new-meet-time');
+      const descInput = document.getElementById('new-meet-desc');
+      const priceInput = document.getElementById('new-meet-price');
+      const capInput = document.getElementById('new-meet-capacity');
+      const venueInput = document.getElementById('new-meet-venue');
       const isPrivate = document.getElementById('meet-is-private-checkbox')?.checked || false;
       const passkey = document.getElementById('new-meet-passkey')?.value.trim() || null;
       const btn = document.getElementById('btn-submit-new-meet');
 
+      const priceNGN = parseFloat(priceInput?.value || 0) || 0;
+      const priceKobo = Math.round(priceNGN * 100);
+
       btn.disabled = true;
-      btn.textContent = 'Scheduling Live Meet...';
+      btn.textContent = 'Publishing...';
 
       try {
         const { res, data } = await apiFetch('/api/meets/create', {
@@ -575,20 +780,28 @@ function setupStudioHosting() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: titleInput.value.trim(),
+            description: descInput?.value.trim() || '',
             scheduledAt: timeInput.value ? new Date(timeInput.value).toISOString() : new Date().toISOString(),
             isPrivate,
             passkey,
+            priceKobo,
+            maxTickets: parseInt(capInput?.value || 100, 10) || 100,
+            eventFormat: formatSelect?.value || 'online',
+            venueAddress: venueInput?.value.trim() || '',
+            bannerUrl: bannerUrlInput?.value.trim() || null,
+            galleryImages: uploadedMeetGallery,
             recordEnabled: true,
             userId: currentUser?.user?.id
           })
         });
 
-        if (res.ok && data.success) {
-          alert(`Live Meet "${data.meet.title}" scheduled! Meet Code: ${data.meet.meetCode}${isPrivate ? ` (Passkey: ${passkey})` : ''}`);
+        if (res.ok && data.success && data.meet) {
           meetForm.reset();
+          uploadedMeetGallery = [];
+          if (bannerStatus) bannerStatus.textContent = 'No file selected';
           window.closeScheduleModal?.();
-          loadStudioData();
-          loadOverviewData();
+          window.location.href = `meet.html?id=${encodeURIComponent(data.meet.id)}`;
+          return;
         } else {
           alert(data.error || 'Failed to schedule meet');
         }
@@ -596,7 +809,7 @@ function setupStudioHosting() {
         alert(err.message || 'Error creating meet');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Schedule Live Class';
+        btn.textContent = 'Publish Meet / Event';
       }
     });
   }
@@ -605,6 +818,68 @@ function setupStudioHosting() {
 async function loadStudioData() {
   const sb = await getSupabase();
   const listEl = document.getElementById('studio-sessions-list');
+  const coursesEl = document.getElementById('studio-courses-list');
+
+  // 1. Load Host Published Courses
+  if (coursesEl) {
+    coursesEl.innerHTML = `<div style="color: var(--text-muted); padding: 1.5rem;">Loading your courses...</div>`;
+    try {
+      const { data: courses, error } = await sb
+        .from('courses')
+        .select('*, sessions(id), enrollments(id)')
+        .eq('host_id', currentUser?.user?.id)
+        .order('created_at', { ascending: false });
+
+      if (!courses || courses.length === 0) {
+        coursesEl.innerHTML = `
+          <div style="grid-column: 1 / -1; text-align: center; padding: 2.25rem; background: #ffffff; border: 1px dashed var(--border-color); border-radius: var(--radius-lg);">
+            <div style="font-weight: 700; color: var(--navy-dark); font-size: 1.05rem; margin-bottom: 0.25rem;">No courses published yet</div>
+            <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Create a comprehensive curriculum with lesson videos, live stages, and student access.</div>
+            <button class="btn btn-primary btn-sm" onclick="window.openCreateCourseModal()">+ Create Your First Course</button>
+          </div>
+        `;
+      } else {
+        coursesEl.innerHTML = courses.map(c => {
+          const priceKobo = c.price_kobo > 0 ? c.price_kobo : (c.price > 0 ? Math.round(c.price * 100) : 0);
+          const priceDisplay = formatPrice(priceKobo);
+          const sessionsCount = c.sessions?.length || 0;
+          const studentsCount = c.enrollments?.length || 0;
+
+          return `
+            <div class="card" style="box-shadow: var(--shadow-sm); display: flex; flex-direction: column; cursor: pointer; transition: transform 0.15s ease;" onclick="if (!event.target.closest('button') && !event.target.closest('a')) window.location.href='course.html?id=${encodeURIComponent(c.id)}'">
+              <div class="card-header">
+                <div>
+                  <span class="badge-role ${priceKobo > 0 ? 'badge-host' : 'badge-student'}" style="margin-bottom: 0.4rem; display: inline-block;">
+                    ${priceDisplay}
+                  </span>
+                  <h3 class="card-title" style="font-size: 1.1rem; line-height: 1.3;">${escapeHtml(c.title)}</h3>
+                </div>
+              </div>
+              <div class="card-body" style="flex: 1;">
+                <p style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 1rem;">
+                  ${escapeHtml(c.description || 'Masterclass curriculum with live stages and on-demand lesson videos.')}
+                </p>
+                <div style="display: flex; gap: 1rem; font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 0.75rem;">
+                  <span><strong>${sessionsCount}</strong> Live Stages</span>
+                  <span>•</span>
+                  <span><strong>${studentsCount}</strong> Enrolled Students</span>
+                </div>
+              </div>
+              <div class="card-footer" style="background: #ffffff; border-top: 1px solid var(--border-color); padding: 0.85rem 1.25rem;">
+                <a href="course.html?id=${encodeURIComponent(c.id)}" class="btn btn-primary btn-sm" style="width: 100%;">
+                  Open Course Hub &rarr;
+                </a>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    } catch (cErr) {
+      coursesEl.innerHTML = `<div style="grid-column: 1 / -1; color: var(--text-muted); padding: 1.5rem;">Could not load courses: ${cErr.message}</div>`;
+    }
+  }
+
+  // 2. Load Scheduled & Active Meets
   if (!listEl) return;
 
   listEl.innerHTML = `<div style="color: var(--text-muted); padding: 1.5rem;">Loading your hosted sessions and meets...</div>`;
@@ -630,7 +905,7 @@ async function loadStudioData() {
       const isLive = s.status === 'live';
       const isPrivate = s.is_private;
       return `
-        <div class="card">
+        <div class="card" style="box-shadow: var(--shadow-sm); cursor: pointer; transition: transform 0.15s ease;" onclick="if (!event.target.closest('button') && !event.target.closest('a')) window.location.href='meet.html?id=${encodeURIComponent(s.id)}'">
           <div class="card-header">
             <div>
               <span class="badge-role ${isPrivate ? 'badge-host' : (isLive ? 'badge-student' : 'badge-host')}">
@@ -647,9 +922,12 @@ async function loadStudioData() {
               <strong>Scheduled:</strong> ${new Date(s.scheduled_at).toLocaleString()}
             </div>
           </div>
-          <div class="card-footer">
-            <a href="/room.html?sessionId=${s.id}&room=${encodeURIComponent(s.livekit_room_name)}&isHost=true" class="btn btn-primary btn-sm" style="width: 100%;">
-              Enter Studio Room &rarr;
+          <div class="card-footer" style="display: flex; gap: 0.5rem; background: #ffffff; border-top: 1px solid var(--border-color); padding: 0.85rem 1.25rem;">
+            <a href="meet.html?id=${encodeURIComponent(s.id)}" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center;">
+              Event Page &rarr;
+            </a>
+            <a href="room.html?sessionId=${s.id}&room=${encodeURIComponent(s.livekit_room_name)}&isHost=true" class="btn btn-primary btn-sm" style="flex: 1; text-align: center;">
+              Enter Room
             </a>
           </div>
         </div>
@@ -759,7 +1037,7 @@ async function loadOverviewData() {
 
       if (upcomingGrid) {
         upcomingGrid.innerHTML = sessions.map(s => `
-          <div class="card">
+          <div class="card" style="box-shadow: var(--shadow-sm); cursor: pointer; transition: transform 0.15s ease;" onclick="if (!event.target.closest('button') && !event.target.closest('a')) window.location.href='meet.html?id=${encodeURIComponent(s.id)}'">
             <div class="card-header">
               <div>
                 <span class="badge-role ${s.status === 'live' ? 'badge-student' : 'badge-host'}">${s.status.toUpperCase()}</span>
@@ -769,8 +1047,11 @@ async function loadOverviewData() {
             <div class="card-body">
               <div style="font-size: 0.82rem; color: var(--text-secondary);">${new Date(s.scheduled_at).toLocaleString()}</div>
             </div>
-            <div class="card-footer">
-              <a href="/room.html?sessionId=${s.id}&room=${encodeURIComponent(s.livekit_room_name)}" class="btn btn-primary btn-sm" style="width: 100%;">
+            <div class="card-footer" style="display: flex; gap: 0.5rem; background: #ffffff; border-top: 1px solid var(--border-color); padding: 0.85rem 1.25rem;">
+              <a href="meet.html?id=${encodeURIComponent(s.id)}" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center;">
+                Event Page
+              </a>
+              <a href="/room.html?sessionId=${s.id}&room=${encodeURIComponent(s.livekit_room_name)}" class="btn btn-primary btn-sm" style="flex: 1; text-align: center;">
                 Join Stage
               </a>
             </div>
@@ -791,26 +1072,49 @@ async function loadLibraryData() {
   const libEl = document.getElementById('library-items-grid');
   if (!libEl) return;
 
-  libEl.innerHTML = `<div style="color: var(--text-muted); padding: 1.5rem;">Loading your library...</div>`;
+  libEl.innerHTML = `<div style="color: var(--text-muted); padding: 1.5rem;">Loading your library and event tickets...</div>`;
 
   try {
-    const { data: grants } = await sb
-      .from('access_grants')
-      .select('*')
-      .eq('user_id', currentUser?.user?.id);
+    const [{ data: grants }, ticketsRes] = await Promise.all([
+      sb.from('access_grants').select('*').eq('user_id', currentUser?.user?.id),
+      apiFetch(`/api/tickets/my?userId=${encodeURIComponent(currentUser?.user?.id || '')}`).catch(() => ({ data: { tickets: [] } }))
+    ]);
 
-    if (!grants || grants.length === 0) {
+    const tickets = ticketsRes?.data?.tickets || [];
+    const hasGrants = grants && grants.length > 0;
+    const hasTickets = tickets.length > 0;
+
+    if (!hasGrants && !hasTickets) {
       libEl.innerHTML = `
         <div style="grid-column: 1 / -1; text-align: center; padding: 2.5rem; background: #ffffff; border: 1px dashed var(--border-color); border-radius: var(--radius-lg);">
           <div style="font-weight: 700; color: var(--navy-dark); font-size: 1.05rem; margin-bottom: 0.25rem;">Your library is empty</div>
-          <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Enroll in courses or redeem promo codes to populate your learning space.</div>
-          <button class="btn btn-primary btn-sm" onclick="window.switchDashboardView('browse')">Explore Courses & Classes</button>
+          <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Enroll in courses, cohorts, or purchase event tickets to see them here.</div>
+          <button class="btn btn-primary btn-sm" onclick="window.switchDashboardView('browse')">Explore Courses &amp; Events</button>
         </div>
       `;
       return;
     }
 
-    libEl.innerHTML = grants.map(g => `
+    const ticketCards = tickets.map(t => `
+      <div class="card" style="border-left: 4px solid var(--blue-primary);">
+        <div class="card-header">
+          <div>
+            <span class="badge-role badge-student">EVENT TICKET (${t.quantity || 1}x)</span>
+            <h4 class="card-title" style="margin-top: 0.35rem; font-size: 1rem;">${escapeHtml(t.item_title)}</h4>
+          </div>
+        </div>
+        <div class="card-body">
+          <div style="font-size: 0.82rem; color: var(--navy-dark); font-weight: 700; font-family: var(--font-mono); margin-bottom: 0.35rem;">Ticket Code: ${escapeHtml(t.ticket_code)}</div>
+          <div style="font-size: 0.78rem; color: var(--text-secondary);">Ref: ${escapeHtml(t.reference)}</div>
+          ${t.venue_address ? `<div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.2rem;">Venue: ${escapeHtml(t.venue_address)}</div>` : ''}
+        </div>
+        <div class="card-footer">
+          <a href="${t.item_type === 'cohort' ? `/cohort.html?id=${encodeURIComponent(t.item_id)}` : `/meet.html?id=${encodeURIComponent(t.item_id)}`}" class="btn btn-secondary btn-sm" style="width: 100%;">View Event Pass</a>
+        </div>
+      </div>
+    `).join('');
+
+    const grantCards = (grants || []).map(g => `
       <div class="card">
         <div class="card-header">
           <div>
@@ -826,40 +1130,111 @@ async function loadLibraryData() {
         </div>
       </div>
     `).join('');
+
+    libEl.innerHTML = ticketCards + grantCards;
   } catch (err) {
-    libEl.innerHTML = `<div style="color: var(--text-muted); padding: 1.5rem;">Library items will appear here upon enrollment.</div>`;
+    libEl.innerHTML = `<div style="color: var(--text-muted); padding: 1.5rem;">Library items and tickets will appear here upon enrollment.</div>`;
   }
 }
 
-async function loadBillingData() {
-  const sb = await getSupabase();
+let allBillingTransactions = [];
+let billingControlsBound = false;
+
+function renderFilteredBillingTable() {
   const listEl = document.getElementById('billing-history-list');
   if (!listEl) return;
 
-  listEl.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading payment history...</td></tr>`;
+  const query = (document.getElementById('billing-search-input')?.value || '').trim().toLowerCase();
+  const typeFilter = (document.getElementById('billing-filter-type')?.value || 'all').toLowerCase();
+
+  const filtered = allBillingTransactions.filter(tx => {
+    if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+    if (query) {
+      const hay = `${tx.reference} ${tx.categoryLabel} ${tx.description} ${tx.status} ${(tx.amount_kobo / 100)}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No matching transactions found.</td></tr>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(tx => {
+    const isCredit = tx.direction === 'credit';
+    const amtFormatted = `₦${(tx.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const dateText = tx.created_at ? new Date(tx.created_at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+    const statusOk = ['completed', 'success', 'paid'].includes((tx.status || '').toLowerCase());
+    return `
+      <tr>
+        <td style="font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap;">${escapeHtml(dateText)}</td>
+        <td><code style="font-family: var(--font-mono); font-size: 0.8rem; background: #f1f5f9; padding: 0.2rem 0.45rem; border-radius: 6px; color: var(--navy-dark); font-weight: 700;">${escapeHtml(tx.reference)}</code></td>
+        <td><span class="badge-role ${isCredit ? 'badge-student' : 'badge-host'}" style="font-size: 0.72rem;">${escapeHtml(tx.categoryLabel || tx.type.toUpperCase())}</span></td>
+        <td style="font-size: 0.85rem; color: var(--navy-dark); max-width: 280px;">${escapeHtml(tx.description)}</td>
+        <td style="font-weight: 800; color: ${isCredit ? '#059669' : 'var(--navy-dark)'}; white-space: nowrap;">${isCredit ? '+' : '-'}${amtFormatted}</td>
+        <td><span class="badge-role ${statusOk ? 'badge-student' : 'badge-host'}">${escapeHtml((tx.status || 'completed').toUpperCase())}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function exportBillingCsv() {
+  const query = (document.getElementById('billing-search-input')?.value || '').trim().toLowerCase();
+  const typeFilter = (document.getElementById('billing-filter-type')?.value || 'all').toLowerCase();
+
+  const filtered = allBillingTransactions.filter(tx => {
+    if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+    if (query) {
+      const hay = `${tx.reference} ${tx.categoryLabel} ${tx.description} ${tx.status} ${(tx.amount_kobo / 100)}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const escapeCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = ['Date', 'Reference', 'Type', 'Direction', 'Description', 'Amount (NGN)', 'Status'];
+  const rows = filtered.map(tx => [
+    tx.created_at ? new Date(tx.created_at).toISOString() : '',
+    tx.reference,
+    tx.categoryLabel || tx.type,
+    tx.direction,
+    tx.description,
+    ((tx.amount_kobo || 0) / 100).toFixed(2),
+    tx.status
+  ]);
+
+  const csvContent = '\uFEFF' + [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `rimostage-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function loadBillingData() {
+  const listEl = document.getElementById('billing-history-list');
+  if (!listEl || !currentUser) return;
+
+  if (!billingControlsBound) {
+    billingControlsBound = true;
+    document.getElementById('billing-search-input')?.addEventListener('input', renderFilteredBillingTable);
+    document.getElementById('billing-filter-type')?.addEventListener('change', renderFilteredBillingTable);
+    document.getElementById('btn-export-billing-csv')?.addEventListener('click', exportBillingCsv);
+  }
+
+  listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading all wallet &amp; payment history...</td></tr>`;
 
   try {
-    const { data: payments } = await sb
-      .from('payments')
-      .select('*')
-      .eq('user_id', currentUser?.user?.id)
-      .order('created_at', { ascending: false });
-
-    if (!payments || payments.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 2rem;">No transaction history found.</td></tr>`;
-      return;
-    }
-
-    listEl.innerHTML = payments.map(p => `
-      <tr>
-        <td><strong style="font-family: var(--font-mono); color: var(--navy-dark);">${escapeHtml(p.paystack_reference)}</strong></td>
-        <td>${p.item_type.toUpperCase()}</td>
-        <td>${formatPrice(p.amount_kobo)}</td>
-        <td><span class="badge-role ${p.status === 'success' ? 'badge-student' : 'badge-host'}">${p.status.toUpperCase()}</span></td>
-      </tr>
-    `).join('');
+    const { data } = await apiFetch(`/api/billing/history?userId=${encodeURIComponent(currentUser.user.id)}`);
+    allBillingTransactions = data?.transactions || [];
+    renderFilteredBillingTable();
   } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Payments processed via Paystack will be cataloged here.</td></tr>`;
+    listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Could not load billing history: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -867,12 +1242,43 @@ async function loadBillingData() {
 function setupSettingsManager() {
   const form = document.getElementById('profile-settings-form');
   const alertEl = document.getElementById('settings-alert');
+  const avatarFileInput = document.getElementById('settings-avatar-file');
+  const avatarUrlInput = document.getElementById('settings-avatar');
+  const avatarStatus = document.getElementById('settings-avatar-upload-status');
+  const avatarPreview = document.getElementById('settings-avatar-preview');
+
+  const updatePreview = (url) => {
+    if (!avatarPreview) return;
+    const name = document.getElementById('settings-fullname')?.value.trim() || currentUser?.profile?.full_name || 'U';
+    if (url && url.trim()) {
+      avatarPreview.innerHTML = `<img src="${escapeHtml(url.trim())}" alt="Avatar">`;
+    } else {
+      avatarPreview.textContent = name.substring(0, 2).toUpperCase();
+    }
+  };
+
+  if (avatarUrlInput) {
+    avatarUrlInput.addEventListener('input', () => updatePreview(avatarUrlInput.value));
+  }
+
+  if (avatarFileInput) {
+    avatarFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const url = await uploadImageFile(file, avatarStatus);
+        if (avatarUrlInput) avatarUrlInput.value = url;
+        updatePreview(url);
+      } catch (err) {
+        alert(err.message || 'Could not upload profile picture');
+      }
+    });
+  }
 
   if (form) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const nameInput = document.getElementById('settings-fullname');
-      const bioInput = document.getElementById('settings-bio');
       const remindersCheck = document.getElementById('settings-email-reminders');
       const lowDataCheck = document.getElementById('settings-low-data');
       const btn = document.getElementById('btn-save-settings');
@@ -883,12 +1289,16 @@ function setupSettingsManager() {
       try {
         const sb = await getSupabase();
         const updatedName = nameInput?.value.trim() || currentUser.profile.full_name;
+        const avatarUrl = document.getElementById('settings-avatar')?.value.trim() || '';
+        const bio = document.getElementById('settings-bio')?.value.trim() || '';
 
         // Update profile
         await sb.from('profiles').upsert({
           id: currentUser.user.id,
           full_name: updatedName,
-          email: currentUser.user.email
+          email: currentUser.user.email,
+          avatar_url: avatarUrl,
+          bio: bio
         });
 
         // Update preferences on server
@@ -902,6 +1312,8 @@ function setupSettingsManager() {
         });
 
         currentUser.profile.full_name = updatedName;
+        currentUser.profile.avatar_url = avatarUrl;
+        currentUser.profile.bio = bio;
         renderUserProfileUI();
 
         if (alertEl) {
@@ -926,11 +1338,26 @@ function setupSettingsManager() {
 async function loadSettingsData() {
   const nameInput = document.getElementById('settings-fullname');
   const emailInput = document.getElementById('settings-email');
+  const avatarInput = document.getElementById('settings-avatar');
+  const bioInput = document.getElementById('settings-bio');
   const remindersCheck = document.getElementById('settings-email-reminders');
   const lowDataCheck = document.getElementById('settings-low-data');
+  const avatarPreview = document.getElementById('settings-avatar-preview');
 
   if (nameInput) nameInput.value = currentUser?.profile?.full_name || '';
   if (emailInput) emailInput.value = currentUser?.user?.email || '';
+  if (avatarInput) avatarInput.value = currentUser?.profile?.avatar_url || '';
+  if (bioInput) bioInput.value = currentUser?.profile?.bio || '';
+
+  if (avatarPreview) {
+    const avUrl = currentUser?.profile?.avatar_url;
+    const nm = currentUser?.profile?.full_name || currentUser?.user?.email || 'U';
+    if (avUrl) {
+      avatarPreview.innerHTML = `<img src="${escapeHtml(avUrl)}" alt="Avatar">`;
+    } else {
+      avatarPreview.textContent = nm.substring(0, 2).toUpperCase();
+    }
+  }
 
   try {
     const { data } = await apiFetch(`/api/user/preferences/${currentUser?.user?.id}`);
@@ -1048,36 +1475,96 @@ function setupChangePasswordManager() {
 
 function setupCourseCreation() {
   const form = document.getElementById('form-create-course');
+  const bannerFileInput = document.getElementById('course-banner-file');
+  const bannerStatus = document.getElementById('course-banner-status');
+  const bannerUrlInput = document.getElementById('course-banner-url');
+  const galleryFilesInput = document.getElementById('course-gallery-files');
+  const galleryStatus = document.getElementById('course-gallery-status');
+  let uploadedCourseGallery = [];
+
+  if (bannerFileInput) {
+    bannerFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const url = await uploadImageFile(file, bannerStatus);
+        if (bannerUrlInput) bannerUrlInput.value = url;
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  }
+
+  if (galleryFilesInput) {
+    galleryFilesInput.addEventListener('change', async (e) => {
+      uploadedCourseGallery = await uploadMultipleImages(e.target.files, galleryStatus);
+    });
+  }
+
   if (form) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (currentRole !== 'host') {
+        alert('Only Instructors can publish courses. Please sign up as an Instructor.');
+        window.location.href = '/login.html?mode=signup&role=host';
+        return;
+      }
       const title = document.getElementById('course-title').value.trim();
       const desc = document.getElementById('course-desc').value.trim();
       const price = parseFloat(document.getElementById('course-price').value || 0) || 0;
       const priceKobo = Math.round(price * 100);
+      const bannerUrl = bannerUrlInput?.value.trim() || null;
       const btn = document.getElementById('btn-submit-course');
 
       btn.disabled = true;
       btn.textContent = 'Publishing Course...';
 
       try {
-        const sb = await getSupabase();
-        const { data, error } = await sb.from('courses').insert({
-          title,
-          description: desc,
-          price,
-          price_kobo: priceKobo,
-          host_id: currentUser?.user?.id
-        }).select().single();
+        const { res, data } = await apiFetch('/api/courses/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            description: desc,
+            price,
+            priceKobo,
+            bannerUrl,
+            galleryImages: uploadedCourseGallery,
+            hostId: currentUser?.user?.id
+          })
+        });
 
-        if (error) throw error;
-
-        alert(`Course "${title}" created successfully!`);
-        form.reset();
-        window.closeCreateCourseModal();
-        triggerSearch('');
+        if (res.ok && data.success && data.course) {
+          form.reset();
+          uploadedCourseGallery = [];
+          if (bannerStatus) bannerStatus.textContent = 'No file selected';
+          window.closeCreateCourseModal?.();
+          window.location.href = `course.html?id=${encodeURIComponent(data.course.id)}`;
+          return;
+        }
+        throw new Error(data?.error || 'Failed to create course');
       } catch (err) {
-        alert(`Could not create course: ${err.message}. If database tables are not yet initialized, run the SQL script in Supabase SQL editor.`);
+        try {
+          const sb = await getSupabase();
+          const { data, error } = await sb.from('courses').insert({
+            title,
+            description: desc,
+            price,
+            price_kobo: priceKobo,
+            banner_url: bannerUrl,
+            gallery_images: uploadedCourseGallery,
+            host_id: currentUser?.user?.id
+          }).select().single();
+
+          if (error) throw error;
+
+          form.reset();
+          uploadedCourseGallery = [];
+          window.closeCreateCourseModal?.();
+          window.location.href = `course.html?id=${encodeURIComponent(data.id)}`;
+        } catch (sbErr) {
+          alert('Could not create course: ' + (err.message || sbErr.message));
+        }
       } finally {
         btn.disabled = false;
         btn.textContent = 'Publish Course';
@@ -1086,8 +1573,12 @@ function setupCourseCreation() {
   }
 }
 
-// Global modal triggers
+// Global modal triggers (guarded for Hosts only)
 window.openCreateCourseModal = function() {
+  if (currentRole !== 'host') {
+    window.location.href = '/login.html?mode=signup&role=host';
+    return;
+  }
   const m = document.getElementById('modal-create-course');
   if (m) m.classList.add('active');
 };
@@ -1095,6 +1586,302 @@ window.closeCreateCourseModal = function() {
   const m = document.getElementById('modal-create-course');
   if (m) m.classList.remove('active');
 };
+
+// Global Wallet modal triggers
+window.openWalletModal = function() {
+  const m = document.getElementById('modal-wallet');
+  if (m) m.classList.add('active');
+  loadWalletData();
+};
+window.closeWalletModal = function() {
+  const m = document.getElementById('modal-wallet');
+  if (m) m.classList.remove('active');
+};
+
+// --- 10. UNIFIED WALLET MANAGER ---
+let currentWalletBalanceKobo = 0;
+let isWalletHidden = localStorage.getItem('rimostage_wallet_hidden') === 'true';
+
+// Global Wallet Eye Toggle
+window.toggleWalletVisibility = function(e) {
+  if (e) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+  isWalletHidden = !isWalletHidden;
+  localStorage.setItem('rimostage_wallet_hidden', isWalletHidden ? 'true' : 'false');
+  updateWalletDisplays();
+};
+
+function formatPriceCompact(naira) {
+  if (naira >= 1_000_000_000) {
+    return `₦${(naira / 1_000_000_000).toFixed(1).replace(/\.0$/, '')}B`;
+  }
+  if (naira >= 1_000_000) {
+    return `₦${(naira / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (naira >= 100_000) {
+    return `₦${(naira / 1_000).toFixed(0)}k`;
+  }
+  return `₦${naira.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function updateWalletDisplays() {
+  const nairaVal = currentWalletBalanceKobo / 100;
+  const fullFormatted = `₦${nairaVal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const displayVal = isWalletHidden ? '••••••' : fullFormatted;
+  const compactVal = isWalletHidden ? '••••••' : formatPriceCompact(nairaVal);
+
+  // Update text everywhere
+  document.querySelectorAll('.wallet-balance-display').forEach(el => {
+    el.textContent = displayVal;
+  });
+
+  const sidebarPill = document.getElementById('sidebar-wallet-pill');
+  if (sidebarPill) {
+    sidebarPill.textContent = compactVal;
+    sidebarPill.title = fullFormatted;
+  }
+
+  const walletCardBal = document.getElementById('wallet-view-balance-text');
+  if (walletCardBal) walletCardBal.textContent = displayVal;
+
+  const modalBal = document.getElementById('modal-wallet-balance-text');
+  if (modalBal) modalBal.textContent = displayVal;
+
+  // Update eye icons
+  const openEyeSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+  const closedEyeSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+
+  document.querySelectorAll('.wallet-eye-toggle-btn').forEach(btn => {
+    btn.innerHTML = isWalletHidden ? closedEyeSvg : openEyeSvg;
+    btn.title = isWalletHidden ? 'Show Wallet Balance' : 'Hide Wallet Balance';
+    btn.setAttribute('aria-label', isWalletHidden ? 'Show Wallet Balance' : 'Hide Wallet Balance');
+  });
+}
+
+export async function loadWalletData() {
+  if (!currentUser) return;
+  try {
+    const apiBase = getApiBaseUrl();
+    const res = await fetch(`${apiBase}/api/wallet/balance?userId=${encodeURIComponent(currentUser.user.id)}`);
+    if (res.ok) {
+      const data = await res.json();
+      currentWalletBalanceKobo = data.balanceKobo || 0;
+      updateWalletDisplays();
+    }
+
+    await loadWalletTransactions();
+  } catch (err) {
+    console.warn('Could not load wallet data:', err);
+  }
+}
+
+async function loadWalletTransactions() {
+  const listEl = document.getElementById('wallet-transactions-list');
+  if (!listEl || !currentUser) return;
+
+  try {
+    const apiBase = getApiBaseUrl();
+    const res = await fetch(`${apiBase}/api/wallet/transactions?userId=${encodeURIComponent(currentUser.user.id)}`);
+    if (res.ok) {
+      const data = await res.json();
+      const txs = data.transactions || [];
+      if (txs.length === 0) {
+        listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No wallet transactions recorded yet.</td></tr>`;
+        return;
+      }
+
+      listEl.innerHTML = txs.map(tx => {
+        const amtKobo = tx.amount_kobo || tx.amountKobo || 0;
+        const isCredit = ['deposit', 'earning', 'refund'].includes(tx.type);
+        const amtDisplay = `${isCredit ? '+' : '-'} ₦${(amtKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
+        const typeBadge = isCredit ? 'badge-student' : 'badge-host';
+        const dateStr = tx.created_at ? new Date(tx.created_at).toLocaleString() : new Date().toLocaleString();
+        const txJsonStr = encodeURIComponent(JSON.stringify(tx));
+
+        return `
+          <tr>
+            <td><span class="badge-role ${typeBadge}" style="font-size: 0.72rem; text-transform: uppercase;">${escapeHtml(tx.type)}</span></td>
+            <td style="font-size: 0.85rem; font-weight: 600; color: var(--navy-dark);">${escapeHtml(tx.description || tx.reference || 'Wallet Activity')}</td>
+            <td style="font-size: 0.85rem; font-weight: 700; color: ${isCredit ? '#059669' : '#dc2626'};">${amtDisplay}</td>
+            <td style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(tx.status || 'completed')}</td>
+            <td style="font-size: 0.78rem; color: var(--text-muted);">${dateStr}</td>
+            <td>
+              <button class="btn btn-secondary btn-sm" onclick="window.openWalletReceipt('${txJsonStr}')" style="font-size: 0.72rem; padding: 0.25rem 0.65rem; font-weight: 700; white-space: nowrap;">
+                 Receipt
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Could not load transaction ledger.</td></tr>`;
+  }
+}
+
+function setupWalletManager() {
+  // Preset buttons
+  document.querySelectorAll('.wallet-preset-btn').forEach(btn => {
+    btn.onclick = () => {
+      const input = document.getElementById('wallet-deposit-amount');
+      if (input) input.value = btn.dataset.amt;
+      const modalInput = document.getElementById('modal-deposit-amount');
+      if (modalInput) modalInput.value = btn.dataset.amt;
+    };
+  });
+
+  // Modal deposit form
+  const modalDepositForm = document.getElementById('form-modal-wallet-deposit');
+  if (modalDepositForm) {
+    modalDepositForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amtInput = document.getElementById('modal-deposit-amount');
+      const amtNGN = parseFloat(amtInput?.value || 0);
+      if (!amtNGN || amtNGN <= 0) {
+        alert('Please enter a valid deposit amount in ₦');
+        return;
+      }
+
+      const btn = document.getElementById('btn-modal-deposit-submit');
+      btn.disabled = true;
+      btn.textContent = 'Processing Deposit...';
+
+      try {
+        const apiBase = getApiBaseUrl();
+        const res = await fetch(`${apiBase}/api/wallet/deposit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: currentUser.user.id,
+            amountNGN: amtNGN,
+            description: 'Direct Wallet Deposit'
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Deposit failed');
+        }
+
+        alert(`Celebrate Deposit of ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} successful!`);
+        modalDepositForm.reset();
+        window.closeWalletModal();
+        await loadWalletData();
+      } catch (err) {
+        alert(err.message || 'Deposit error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Deposit Funds';
+      }
+    });
+  }
+
+  // Panel Deposit form (View)
+  const depositForm = document.getElementById('form-wallet-deposit');
+  if (depositForm) {
+    depositForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amtInput = document.getElementById('wallet-deposit-amount');
+      const amtNGN = parseFloat(amtInput?.value || 0);
+      if (!amtNGN || amtNGN <= 0) {
+        alert('Please enter a valid deposit amount in ₦');
+        return;
+      }
+
+      const btn = document.getElementById('btn-wallet-deposit-submit');
+      btn.disabled = true;
+      btn.textContent = 'Processing Deposit...';
+
+      try {
+        const apiBase = getApiBaseUrl();
+        const res = await fetch(`${apiBase}/api/wallet/deposit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: currentUser.user.id,
+            amountNGN: amtNGN,
+            description: 'Direct Wallet Deposit'
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Deposit failed');
+        }
+
+        alert(`Celebrate Deposit of ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} successful!`);
+        depositForm.reset();
+        await loadWalletData();
+      } catch (err) {
+        alert(err.message || 'Deposit error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Deposit Funds';
+      }
+    });
+  }
+
+  // Withdraw form
+  const withdrawForm = document.getElementById('form-wallet-withdraw');
+  if (withdrawForm) {
+    withdrawForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const amtInput = document.getElementById('wallet-withdraw-amount');
+      const bankInput = document.getElementById('wallet-withdraw-bank');
+      const accNumInput = document.getElementById('wallet-withdraw-acc-num');
+      const accNameInput = document.getElementById('wallet-withdraw-acc-name');
+
+      const amtNGN = parseFloat(amtInput?.value || 0);
+      const bankName = bankInput?.value.trim();
+      const accountNumber = accNumInput?.value.trim();
+      const accountName = accNameInput?.value.trim();
+
+      if (!amtNGN || amtNGN <= 0) {
+        alert('Please enter a withdrawal amount in ₦');
+        return;
+      }
+      if (!bankName || !accountNumber || !accountName) {
+        alert('Please enter complete bank payout details');
+        return;
+      }
+
+      const btn = document.getElementById('btn-wallet-withdraw-submit');
+      btn.disabled = true;
+      btn.textContent = 'Submitting Request...';
+
+      try {
+        const apiBase = getApiBaseUrl();
+        const res = await fetch(`${apiBase}/api/wallet/withdraw`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: currentUser.user.id,
+            amountNGN: amtNGN,
+            bankName,
+            accountNumber,
+            accountName
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Withdrawal request failed');
+        }
+
+        alert(`✓ Payout request for ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} submitted successfully! Funds will be routed to ${bankName} (${accountNumber}).`);
+        withdrawForm.reset();
+        await loadWalletData();
+      } catch (err) {
+        alert(err.message || 'Withdrawal error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Request Withdrawal';
+      }
+    });
+  }
+}
 
 // Global hook for inline buttons
 window.switchDashboardView = switchView;
@@ -1138,10 +1925,46 @@ function setupCohortsManager() {
     if (passkeyGroup) passkeyGroup.style.display = privCheck.checked ? 'block' : 'none';
   });
 
+  // Format / Venue toggle & Banner / Gallery uploads for Cohorts
+  const cohortFormatSel = document.getElementById('cohort-form-format');
+  const cohortVenueGroup = document.getElementById('cohort-form-venue-group');
+  const cohortBannerFile = document.getElementById('cohort-banner-file');
+  const cohortBannerStatus = document.getElementById('cohort-banner-status');
+  const cohortBannerUrl = document.getElementById('cohort-form-banner-url');
+  const cohortGalleryFiles = document.getElementById('cohort-gallery-files');
+  const cohortGalleryStatus = document.getElementById('cohort-gallery-status');
+  let uploadedCohortGallery = [];
+
+  cohortFormatSel?.addEventListener('change', () => {
+    if (cohortVenueGroup) {
+      cohortVenueGroup.style.display = (cohortFormatSel.value === 'in_person' || cohortFormatSel.value === 'hybrid') ? 'block' : 'none';
+    }
+  });
+
+  cohortBannerFile?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadImageFile(file, cohortBannerStatus);
+      if (cohortBannerUrl) cohortBannerUrl.value = url;
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  cohortGalleryFiles?.addEventListener('change', async (e) => {
+    uploadedCohortGallery = await uploadMultipleImages(e.target.files, cohortGalleryStatus);
+  });
+
   // Create Cohort Form Submission
   const createForm = document.getElementById('form-create-cohort');
   createForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (currentRole !== 'host') {
+      alert('Only Instructors can create cohorts or inner circles. Please sign up as an Instructor.');
+      window.location.href = '/login.html?mode=signup&role=host';
+      return;
+    }
     const btn = document.getElementById('btn-submit-create-cohort');
     btn.disabled = true;
     btn.textContent = 'Creating Program...';
@@ -1157,6 +1980,9 @@ function setupCohortsManager() {
     const isPrivate = document.getElementById('cohort-form-private').checked;
     const passkey = document.getElementById('cohort-form-passkey')?.value.trim();
     const desc = document.getElementById('cohort-form-desc').value.trim();
+    const eventFormat = cohortFormatSel?.value || 'online';
+    const venueAddress = document.getElementById('cohort-form-venue')?.value.trim() || '';
+    const bannerUrl = cohortBannerUrl?.value.trim() || null;
 
     try {
       const { res, data } = await apiFetch('/api/cohorts/create', {
@@ -1173,6 +1999,10 @@ function setupCohortsManager() {
           isPrivate,
           passkey: isPrivate ? passkey : null,
           description: desc,
+          eventFormat,
+          venueAddress,
+          bannerUrl,
+          galleryImages: uploadedCohortGallery,
           hostId: currentUser?.user?.id,
           hostName: currentUser?.profile?.full_name || currentUser?.user?.email?.split('@')[0]
         })
@@ -1182,6 +2012,7 @@ function setupCohortsManager() {
 
       alert(`Cohort "${title}" created successfully! Opening your dedicated cohort page...`);
       createForm.reset();
+      uploadedCohortGallery = [];
       window.closeCreateCohortModal();
       window.location.href = `/cohort.html?id=${data.cohort.id}`;
     } catch (err) {
@@ -1279,7 +2110,7 @@ async function loadCohortsData() {
       const pct = Math.min(100, Math.round((enrolled / max) * 100));
 
       return `
-        <div class="cohort-card">
+        <div class="cohort-card" style="cursor: pointer; transition: transform 0.15s ease;" onclick="if (!event.target.closest('button') && !event.target.closest('a')) window.location.href='cohort.html?id=${encodeURIComponent(c.id)}'">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem;">
             <span class="badge-role ${c.category === 'inner_circle' ? 'badge-host' : 'badge-student'}">${catText}</span>
             <span style="font-size: 0.75rem; font-weight: 700; color: ${isFree ? 'var(--accent-success)' : 'var(--blue-primary)'}; background: var(--bg-surface); padding: 0.2rem 0.6rem; border-radius: var(--radius-pill); border: 1px solid var(--border-color);">
@@ -1329,12 +2160,341 @@ async function loadCohortsData() {
   }
 }
 
-// Global modal triggers for cohorts
+// Global modal triggers for cohorts (guarded for Hosts only)
 window.openCreateCohortModal = function() {
+  if (currentRole !== 'host') {
+    window.location.href = '/login.html?mode=signup&role=host';
+    return;
+  }
   const m = document.getElementById('modal-create-cohort');
   if (m) m.classList.add('active');
 };
 window.closeCreateCohortModal = function() {
   const m = document.getElementById('modal-create-cohort');
   if (m) m.classList.remove('active');
+};
+
+// --- 12. HOST PAYOUT & PAYSTACK AUTOMATED SETTLEMENT ---
+async function setupHostPayoutSettings() {
+  const form = document.getElementById('host-payout-form');
+  const bankSelect = document.getElementById('payout-bank-select');
+  const accountInput = document.getElementById('payout-account-number');
+  const verifyBtn = document.getElementById('btn-verify-bank');
+  const saveBtn = document.getElementById('btn-save-payout');
+  const nameBox = document.getElementById('payout-account-name-container');
+  const nameDisplay = document.getElementById('payout-account-name-display');
+  const alertEl = document.getElementById('payout-alert');
+  const statusBadge = document.getElementById('payout-status-badge');
+
+  if (!form || !bankSelect) return;
+
+  let verifiedAccountName = '';
+
+  // 1. Populate banks list
+  try {
+    const { data } = await apiFetch('/api/payouts/banks');
+    if (data?.banks && Array.isArray(data.banks)) {
+      bankSelect.innerHTML = `<option value="">Select your settlement bank...</option>` +
+        data.banks.map(b => `<option value="${escapeHtml(b.code)}" data-bank-name="${escapeHtml(b.name)}">${escapeHtml(b.name)}</option>`).join('');
+    }
+  } catch (_) {}
+
+  // 2. Fetch existing payout settings if connected
+  if (currentUser?.user?.id) {
+    try {
+      const { data } = await apiFetch(`/api/payouts/settings/${currentUser.user.id}`);
+      if (data?.connected && data.settings) {
+        if (statusBadge) {
+          statusBadge.textContent = 'CONNECTED & ACTIVE (T+1)';
+          statusBadge.className = 'badge-role badge-student';
+        }
+        if (accountInput) accountInput.value = data.settings.account_number;
+        if (bankSelect && data.settings.bank_code) bankSelect.value = data.settings.bank_code;
+        if (nameBox && nameDisplay) {
+          nameBox.style.display = 'block';
+          nameDisplay.textContent = `${data.settings.account_name} (${data.settings.bank_name})`;
+        }
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Update Payout Bank';
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Verify Account Number & Bank
+  async function triggerVerifyAccount() {
+    const bankCode = bankSelect.value;
+    const accountNumber = accountInput.value.trim();
+
+    if (!bankCode) {
+      showPayoutAlert('Please select your settlement bank first.', true);
+      return;
+    }
+    if (accountNumber.length !== 10) {
+      showPayoutAlert('Nigerian bank account numbers must be exactly 10 digits.', true);
+      return;
+    }
+
+    if (verifyBtn) {
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Verifying with Bank...';
+    }
+
+    try {
+      const { res, data } = await apiFetch('/api/payouts/resolve-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountNumber, bankCode })
+      });
+
+      if (res.ok && data.valid && data.accountName) {
+        verifiedAccountName = data.accountName;
+        if (nameBox && nameDisplay) {
+          nameBox.style.display = 'block';
+          nameDisplay.textContent = verifiedAccountName;
+        }
+        showPayoutAlert(`Account verified: ${verifiedAccountName}. Ready to connect!`, false);
+        if (saveBtn) saveBtn.disabled = false;
+      } else {
+        throw new Error(data.error || 'Could not verify account name');
+      }
+    } catch (err) {
+      showPayoutAlert(err.message || 'Account resolution failed', true);
+      if (nameBox) nameBox.style.display = 'none';
+      if (saveBtn) saveBtn.disabled = true;
+    } finally {
+      if (verifyBtn) {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = 'Verify Account Name';
+      }
+    }
+  }
+
+  if (verifyBtn) {
+    verifyBtn.addEventListener('click', triggerVerifyAccount);
+  }
+
+  // Auto-verify when 10 digits entered and bank selected
+  if (accountInput) {
+    accountInput.addEventListener('input', () => {
+      const val = accountInput.value.replace(/\D/g, '').substring(0, 10);
+      accountInput.value = val;
+      if (val.length === 10 && bankSelect.value) {
+        triggerVerifyAccount();
+      }
+    });
+  }
+
+  // 4. Save Payout Setup
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const bankCode = bankSelect.value;
+    const selectedOption = bankSelect.options[bankSelect.selectedIndex];
+    const bankName = selectedOption?.dataset?.bankName || selectedOption?.text || 'Bank';
+    const accountNumber = accountInput.value.trim();
+
+    if (!verifiedAccountName) {
+      await triggerVerifyAccount();
+      if (!verifiedAccountName) return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Connecting Bank with Paystack...';
+    }
+
+    try {
+      const { res, data } = await apiFetch('/api/payouts/setup-subaccount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostId: currentUser?.user?.id,
+          businessName: currentUser?.profile?.full_name || 'Rimostage Instructor',
+          bankCode,
+          bankName,
+          accountNumber,
+          accountName: verifiedAccountName,
+          percentageCharge: 10
+        })
+      });
+
+      if (res.ok && data.success) {
+        showPayoutAlert('Payout bank connected successfully! 90% of all future payments will route directly into your bank account, and 10% platform fee is retained by Rimostage.', false);
+        if (statusBadge) {
+          statusBadge.textContent = 'CONNECTED & ACTIVE (T+1)';
+          statusBadge.className = 'badge-role badge-student';
+        }
+      } else {
+        throw new Error(data.error || 'Failed to connect payout subaccount');
+      }
+    } catch (err) {
+      showPayoutAlert(err.message || 'Could not connect payout bank account', true);
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Connect Payout Bank';
+      }
+    }
+  });
+
+  function showPayoutAlert(msg, isError) {
+    if (!alertEl) return;
+    alertEl.textContent = msg;
+    alertEl.className = isError ? 'alert alert-error' : 'alert alert-success';
+    alertEl.style.display = 'block';
+  }
+}
+
+
+/* ========================================================
+   NOTIFICATION CENTER & WALLET RECEIPTS SYSTEM
+   ======================================================== */
+let notifPanelOpen = false;
+let notifPollInterval = null;
+
+function setupNotificationsManager() {
+  loadNotifications();
+  // Poll notifications every 45s
+  if (notifPollInterval) clearInterval(notifPollInterval);
+  notifPollInterval = setInterval(loadNotifications, 45000);
+
+  // Close notifications on outside click
+  document.addEventListener('click', (e) => {
+    const panel = document.getElementById('notification-panel');
+    const btn = document.getElementById('topbar-notif-btn');
+    if (panel && btn && notifPanelOpen && !panel.contains(e.target) && !btn.contains(e.target)) {
+      panel.style.display = 'none';
+      notifPanelOpen = false;
+    }
+  });
+}
+
+window.toggleNotificationPanel = function() {
+  const panel = document.getElementById('notification-panel');
+  if (!panel) return;
+  notifPanelOpen = !notifPanelOpen;
+  panel.style.display = notifPanelOpen ? 'block' : 'none';
+  if (notifPanelOpen) {
+    loadNotifications();
+  }
+};
+
+window.markAllNotifsRead = async function() {
+  if (!currentUser) return;
+  const apiBase = getApiBaseUrl();
+  try {
+    await fetch(`${apiBase}/api/notifications/mark-all-read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUser.user.id })
+    });
+    document.querySelectorAll('.notif-item.unread').forEach(el => el.classList.remove('unread'));
+    updateNotifBadge(0);
+  } catch (err) {
+    console.warn('Could not mark notifications read:', err);
+  }
+};
+
+async function loadNotifications() {
+  if (!currentUser) return;
+  const apiBase = getApiBaseUrl();
+  try {
+    const resp = await fetch(`${apiBase}/api/notifications?userId=${encodeURIComponent(currentUser.user.id)}&limit=30`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    renderNotifications(data.notifications || []);
+    updateNotifBadge(data.unreadCount || 0);
+  } catch (err) {
+    console.warn('Failed to load notifications:', err);
+  }
+}
+
+function updateNotifBadge(count) {
+  const badge = document.getElementById('notif-unread-badge');
+  if (!badge) return;
+  if (count > 0) {
+    badge.textContent = count > 99 ? '99+' : count;
+    badge.style.display = 'block';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+function renderNotifications(notifs) {
+  const listEl = document.getElementById('notif-list');
+  const emptyEl = document.getElementById('notif-empty');
+  if (!listEl) return;
+
+  if (notifs.length === 0) {
+    listEl.innerHTML = '';
+    if (emptyEl) {
+      emptyEl.style.display = 'block';
+      listEl.appendChild(emptyEl);
+    }
+    return;
+  }
+
+  if (emptyEl) emptyEl.style.display = 'none';
+  const iconMap = {
+    enrollment: '',
+    payment: '',
+    meet_reminder: '',
+    cohort_update: '',
+    announcement: '',
+    wallet: '',
+    default: ''
+  };
+
+  listEl.innerHTML = notifs.map(n => {
+    const icon = iconMap[n.type] || iconMap.default;
+    const timeAgo = formatNotifTime(new Date(n.created_at || Date.now()));
+    const unreadClass = n.is_read ? '' : 'unread';
+    const clickHandler = n.link_url ? `onclick="window.location.href='${n.link_url}'"` : '';
+
+    return `
+      <div class="notif-item ${unreadClass}" data-id="${n.id}" ${clickHandler}>
+        <div class="notif-icon">${icon}</div>
+        <div class="notif-body">
+          <div class="notif-title">${escapeHtml(n.title)}</div>
+          ${n.body ? `<div class="notif-desc">${escapeHtml(n.body)}</div>` : ''}
+          <div class="notif-time">${timeAgo}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function formatNotifTime(date) {
+  const now = new Date();
+  const diffSec = Math.floor((now - date) / 1000);
+  if (diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return date.toLocaleDateString('en-NG', { day: 'numeric', month: 'short' });
+}
+
+// ===== WALLET PRINTABLE RECEIPT GENERATOR =====
+window.openWalletReceipt = function(txJsonEncoded) {
+  try {
+    const tx = JSON.parse(decodeURIComponent(txJsonEncoded));
+    const name = currentUser?.profile?.full_name || currentUser?.user?.email?.split('@')[0] || 'Valued Learner';
+    const email = currentUser?.user?.email || '';
+    const amtKobo = tx.amount_kobo || tx.amountKobo || (tx.amount ? Math.round(parseFloat(tx.amount) * 100) : 0);
+
+    const query = new URLSearchParams({
+      amount: String(amtKobo),
+      type: tx.type || 'transaction',
+      ref: tx.reference || tx.id || ('TX-' + Date.now()),
+      name,
+      email,
+      desc: tx.description || tx.type || 'Rimostage Wallet Transaction',
+      date: tx.created_at || new Date().toISOString()
+    });
+
+    window.open(`receipt.html?${query.toString()}`, '_blank', 'width=740,height=820');
+  } catch (err) {
+    console.error('Could not generate receipt:', err);
+    alert('Unable to load receipt details.');
+  }
 };

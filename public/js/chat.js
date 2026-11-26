@@ -42,6 +42,7 @@ export class RoomChat {
               sender_id: data.sender_id || participant?.identity,
               sender_name: data.sender_name || participant?.name || 'Attendee',
               content: data.content,
+              is_question: Boolean(data.is_question),
               created_at: data.created_at || new Date().toISOString(),
               isOwn: participant?.identity === this.currentUser?.user?.id
             });
@@ -106,6 +107,7 @@ export class RoomChat {
       return;
     }
 
+    const isQuestion = Boolean(document.getElementById('chat-is-question')?.checked);
     const senderName = this.currentUser?.profile?.full_name || this.currentUser?.user?.email?.split('@')[0] || 'User';
     const senderId = this.currentUser?.user?.id;
     const now = new Date().toISOString();
@@ -117,6 +119,7 @@ export class RoomChat {
       sender_name: senderName,
       sender_id: senderId,
       content: text,
+      is_question: isQuestion,
       created_at: now
     };
 
@@ -137,11 +140,14 @@ export class RoomChat {
       sender_id: senderId,
       sender_name: senderName,
       content: text,
+      is_question: isQuestion,
       created_at: now,
       isOwn: true
     });
 
     this.input.value = '';
+    const qCheckbox = document.getElementById('chat-is-question');
+    if (qCheckbox) qCheckbox.checked = false;
 
     // 2. Persist to Supabase
     if (this.sessionId && senderId) {
@@ -159,21 +165,25 @@ export class RoomChat {
     }
   }
 
-  appendMessage({ id, sender_id, sender_name, content, created_at, isOwn }) {
+  appendMessage({ id, sender_id, sender_name, content, is_question, created_at, isOwn }) {
     if (!this.container) return;
 
     const timeStr = new Date(created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const isQ = Boolean(is_question);
 
     const bubble = document.createElement('div');
-    bubble.className = `chat-bubble ${isOwn ? 'own' : ''}`;
+    bubble.className = `chat-bubble chat-msg-row ${isOwn ? 'own' : ''} ${isQ ? 'is-question' : ''}`;
     if (id) bubble.id = `chat-msg-${id}`;
 
     bubble.innerHTML = `
       <div class="chat-sender" style="display: flex; justify-content: space-between; align-items: center;">
-        <span>${this.escapeHtml(sender_name)} ${isOwn ? '(You)' : ''}</span>
+        <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
+          <strong>${this.escapeHtml(sender_name)}</strong> ${isOwn ? '<span style="font-size:0.7rem; color:var(--text-muted);">(You)</span>' : ''}
+          ${isQ ? '<span style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; font-size: 0.68rem; font-weight: 800; padding: 0.1rem 0.4rem; border-radius: 4px;"> QUESTION</span>' : ''}
+        </span>
         <span class="chat-time" style="font-size: 0.7rem; color: var(--text-muted);">${timeStr}</span>
       </div>
-      <div class="chat-text" style="word-break: break-word; margin-top: 0.2rem;">${this.escapeHtml(content)}</div>
+      <div class="chat-text" style="word-break: break-word; margin-top: 0.25rem; font-size: 0.88rem; line-height: 1.45;">${this.escapeHtml(content)}</div>
       ${this.isHost && !isOwn ? `
         <div style="display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.4rem; font-size: 0.7rem;">
           <button class="btn btn-secondary btn-sm" style="padding: 0.1rem 0.4rem; font-size: 0.7rem;" onclick="window.moderateDeleteMessage('${id}')">Delete</button>

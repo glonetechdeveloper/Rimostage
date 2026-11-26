@@ -13,73 +13,435 @@
       <a href="index.html" class="brand" title="Rimostage">
         <img src="logo.png" alt="Rimostage">
       </a>
-      <nav class="nav-links">
-        <div id="nav-user">
-          <!-- Rendered by auth.js -->
-        </div>
-      </nav>
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <button id="course-wallet-pill" class="btn btn-secondary btn-sm" onclick="window.openWalletModal()" style="font-size: 0.82rem; padding: 0.4rem 0.85rem; font-weight: 700; display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M16 12h.01"></path><path d="M2 10h20"></path></svg>
+          <span id="course-wallet-amount">Wallet: ₦0.00</span>
+        </button>
+        <a id="btn-back-to-dashboard" href="host-dashboard.html" class="btn btn-secondary btn-sm" style="font-size: 0.82rem; padding: 0.4rem 0.85rem;">
+          &larr; Back to Dashboard
+        </a>
+        <nav class="nav-links">
+          <div id="nav-user">
+            <!-- Rendered by auth.js -->
+          </div>
+        </nav>
+      </div>
     </header>
   </div>
 
-  <section class="page-header-geometric" style="padding-bottom: 2.5rem; margin-bottom: 1.5rem;">
-    <div class="container">
-      <div style="font-size: 0.8rem; font-weight: 700; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.35rem;">COURSE CURRICULUM</div>
-      <h1 style="font-size: 2rem; font-weight: 800; color: #ffffff; margin-bottom: 0.25rem;">Course Details</h1>
-      <p style="color: #cbd5e1; font-size: 0.95rem;">Live interactive sessions, video lessons, and curriculum resources.</p>
-    </div>
-  </section>
-
-  <main class="container">
+  <main class="container" style="padding-top: 5.5rem; max-width: 1160px; margin: 0 auto;">
     <div id="course-header">
-      <div style="color: var(--text-muted);">Loading course details...</div>
+      <div style="color: var(--text-muted); padding: 2rem; text-align: center;">Loading course details...</div>
     </div>
 
     <!-- Host actions bar -->
-    <div id="host-actions" style="display: none; gap: 0.75rem; margin-bottom: 2rem;">
-      <button class="btn btn-secondary btn-sm" onclick="window.openNoteModal()">+ Add Note</button>
-      <button class="btn btn-secondary btn-sm" onclick="window.openResourceModal()">+ Add Resource / Link</button>
+    <div id="host-actions" style="display: none; gap: 0.75rem; margin-bottom: 1.5rem; flex-wrap: wrap; background: #ffffff; padding: 1rem 1.25rem; border: 1px solid var(--border-color); border-radius: var(--radius-lg); align-items: center;">
+      <span style="font-size: 0.82rem; font-weight: 700; color: var(--navy-dark); margin-right: 0.5rem;">Creator Studio:</span>
+      <button class="btn btn-primary btn-sm" onclick="window.openEditCourseModal()" style="background: linear-gradient(135deg, var(--blue-primary), var(--blue-cobalt));">
+         Customize Banner &amp; Details
+      </button>
+      <button class="btn btn-secondary btn-sm" onclick="window.openCourseCohortModal()">
+         Add Cohort Batch
+      </button>
+      <button class="btn btn-secondary btn-sm" onclick="window.openCourseMeetModal()">+ Schedule Live Stage</button>
+      <button class="btn btn-secondary btn-sm" onclick="window.openLessonVideoModal()">+ Add Video Lesson</button>
+      <button class="btn btn-secondary btn-sm" onclick="window.openResourceModal()">+ Add Handout / Link</button>
+      <button class="btn btn-secondary btn-sm" onclick="window.openNoteModal()">+ Add Study Note</button>
     </div>
 
-    <!-- Main 2-column grid: Sessions & Notes/Resources -->
-    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem;">
-      <!-- Left: Scheduled Sessions & Video Lessons -->
-      <section>
-        <div style="margin-bottom: 2rem;">
-          <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem;">Course Live Sessions</h2>
-          <div id="sessions-container">
-            <div style="color: var(--text-muted);">Loading sessions...</div>
+    <!-- Course Navigation Tabs -->
+    <div class="filter-pills-bar" id="course-tabs" style="margin-bottom: 1.5rem;">
+      <button class="filter-pill active" data-course-tab="curriculum">Video Lessons (<span id="tab-videos-count">0</span>)</button>
+      <button class="filter-pill" data-course-tab="sessions">Live Classroom Stages (<span id="tab-sessions-count">0</span>)</button>
+      <button class="filter-pill" data-course-tab="cohorts">Cohorts &amp; Batches (<span id="tab-cohorts-count">0</span>)</button>
+      <button class="filter-pill" data-course-tab="resources">Handouts &amp; Notes (<span id="tab-resources-count">0</span>)</button>
+      <button class="filter-pill host-only-element" data-course-tab="students" id="tab-students-btn" style="display: none;">Enrolled Students (<span id="tab-students-count">0</span>)</button>
+      <button class="filter-pill" data-course-tab="reviews" id="tab-reviews-btn">Reviews &amp; Ratings (<span id="tab-reviews-count">0</span>)</button>
+    </div>
+
+    <!-- TAB 1: CURRICULUM & VIDEO LESSONS -->
+    <div id="course-tab-curriculum" class="course-tab-panel">
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+          <div>
+            <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">On-Demand Lesson Videos & Replays</h2>
+            <div style="font-size: 0.85rem; color: var(--text-secondary);">Watch high-definition lessons and past live session recordings with synced chat.</div>
           </div>
         </div>
+        <div id="videos-container">
+          <div style="color: var(--text-muted);">Loading video lessons...</div>
+        </div>
+      </div>
+    </div>
 
-        <div>
-          <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem;">Course Video Lessons & Replays</h2>
-          <div id="videos-container">
-            <div style="color: var(--text-muted);">Loading video lessons...</div>
+    <!-- TAB 2: LIVE SESSIONS -->
+    <div id="course-tab-sessions" class="course-tab-panel" style="display: none;">
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
+          <div>
+            <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Course Live Broadcast Sessions</h2>
+            <div style="font-size: 0.85rem; color: var(--text-secondary);">Interactive classroom stages with client-composited canvas and real-time chat.</div>
           </div>
         </div>
-      </section>
+        <div id="sessions-container">
+          <div style="color: var(--text-muted);">Loading sessions...</div>
+        </div>
+      </div>
+    </div>
 
-      <!-- Right: Notes & Resources -->
-      <section>
-        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.25rem; margin-bottom: 1.5rem;">
-          <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.75rem;">Notes & Key Points</h3>
+    <!-- TAB 3: RESOURCES & NOTES -->
+    <div id="course-tab-resources" class="course-tab-panel" style="display: none;">
+      <div class="course-two-column" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem;">
+        <!-- Notes -->
+        <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.5rem; box-shadow: var(--shadow-sm);">
+          <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.75rem;">Study Notes & Key Concepts</h3>
           <div id="notes-container">
             <div style="color: var(--text-muted); font-size: 0.85rem;">Loading notes...</div>
           </div>
         </div>
-
-        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 1.25rem;">
-          <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.75rem;">Handouts & Links</h3>
+        <!-- Resources -->
+        <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.5rem; box-shadow: var(--shadow-sm);">
+          <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.75rem;">Handouts, Slides & Download Links</h3>
           <div id="resources-container">
             <div style="color: var(--text-muted); font-size: 0.85rem;">Loading resources...</div>
           </div>
         </div>
-      </section>
+      </div>
+    </div>
+
+    <!-- TAB 3: COHORTS & BATCHES -->
+    <div id="course-tab-cohorts" class="course-tab-panel" style="display: none;">
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
+          <div>
+            <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Active Cohorts &amp; Study Batches</h2>
+            <div style="font-size: 0.85rem; color: var(--text-secondary);">Join a live group of peers with scheduled weekly stages and group discussions.</div>
+          </div>
+          <button class="btn btn-primary btn-sm host-only-element" style="display: none;" onclick="window.openCourseCohortModal()">
+            + Create New Cohort Batch
+          </button>
+        </div>
+        <div id="cohorts-container">
+          <div style="color: var(--text-muted);">Loading cohorts...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: ENROLLED STUDENTS (HOST ONLY) -->
+    <div id="course-tab-students" class="course-tab-panel" style="display: none;">
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+          <div>
+            <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Enrolled Students Roster</h2>
+            <div style="font-size: 0.85rem; color: var(--text-secondary);">Direct access grants and paid student enrollments.</div>
+          </div>
+        </div>
+        <div style="overflow-x: auto;">
+          <table class="promo-table">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Email</th>
+                <th>Enrollment Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="course-students-list">
+              <tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading student roster...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: RATINGS & REVIEWS -->
+    <div id="course-tab-reviews" class="course-tab-panel" style="display: none;">
+      <div class="course-two-column" style="display: grid; grid-template-columns: 280px 1fr; gap: 2rem; align-items: flex-start;">
+        <!-- Left: Average rating score summary -->
+        <div class="card" style="padding: 2rem; text-align: center; background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm);">
+          <div id="reviews-avg-score" style="font-size: 3.5rem; font-weight: 800; color: var(--navy-dark); line-height: 1;">0.0</div>
+          <div id="reviews-stars-display" style="font-size: 1.5rem; color: #f59e0b; margin: 0.5rem 0;">☆☆☆☆☆</div>
+          <div id="reviews-total-label" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">0 ratings</div>
+          
+          <!-- Rating Distribution Bars -->
+          <div style="margin-top: 1.5rem; text-align: left;">
+            <div id="rating-bars-container">
+              <div class="rating-bar-row"><span>5★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span>0</span></div>
+              <div class="rating-bar-row"><span>4★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span>0</span></div>
+              <div class="rating-bar-row"><span>3★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span>0</span></div>
+              <div class="rating-bar-row"><span>2★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span>0</span></div>
+              <div class="rating-bar-row"><span>1★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span>0</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Reviews list & submission form -->
+        <div style="min-width: 0;">
+          <!-- Review Form for Enrolled Students -->
+          <div id="review-form-container" class="card" style="padding: 1.75rem; margin-bottom: 1.5rem; background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm);">
+            <h3 style="font-size: 1.05rem; font-weight: 800; margin-bottom: 0.5rem; color: var(--navy-dark);">Leave Your Course Review</h3>
+            <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Share your learning feedback with the instructor and fellow students.</p>
+            
+            <div style="margin-bottom: 1rem;">
+              <label style="font-size: 0.85rem; font-weight: 700; color: var(--navy-dark); display: block; margin-bottom: 0.35rem;">Your Rating</label>
+              <div id="star-rating-input" style="font-size: 2.2rem; cursor: pointer; color: #cbd5e1; display: inline-flex; gap: 0.3rem;" data-selected="0">
+                <span data-val="1">★</span>
+                <span data-val="2">★</span>
+                <span data-val="3">★</span>
+                <span data-val="4">★</span>
+                <span data-val="5">★</span>
+              </div>
+            </div>
+
+            <div style="margin-bottom: 1rem;">
+              <label style="font-size: 0.85rem; font-weight: 700; color: var(--navy-dark); display: block; margin-bottom: 0.35rem;">Review & Feedback</label>
+              <textarea id="review-text-input" class="form-control" rows="3" placeholder="What did you think of the explanations, live stages, and lessons?" style="resize: vertical;"></textarea>
+            </div>
+
+            <button id="btn-submit-review" class="btn btn-primary btn-sm" style="min-width: 150px; font-weight: 700;">Submit Review</button>
+            <span id="review-submit-msg" style="font-size: 0.85rem; margin-left: 0.75rem; font-weight: 700; display: none;"></span>
+          </div>
+
+          <!-- Reviews Feed -->
+          <div id="reviews-list-container">
+            <div class="empty-state-placeholder" id="reviews-empty" style="padding: 2.5rem 1.5rem; background: #ffffff; border: 1px dashed var(--border-color); border-radius: var(--radius-xl); text-align: center; color: var(--text-muted);">
+              <div style="font-size: 2rem; margin-bottom: 0.5rem;"></div>
+              <p style="font-size: 0.95rem; font-weight: 600;">No student reviews yet. Be the first to share your experience!</p>
+            </div>
+            <div id="reviews-list" style="display: flex; flex-direction: column; gap: 1rem;"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </main>
 
+  <!-- Modal: Edit Course & Banner Studio -->
+  <div id="modal-edit-course" class="modal modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 620px; text-align: left;">
+      <div class="modal-header">
+        <div>
+          <span class="badge-role badge-host" style="font-size: 0.7rem;">CREATOR STUDIO</span>
+          <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Customize Course &amp; Visual Banner</h3>
+        </div>
+        <button class="modal-close" onclick="window.closeEditCourseModal()">&times;</button>
+      </div>
+      <form id="form-edit-course" style="margin-top: 1rem;">
+        <div class="form-group">
+          <label class="form-label" for="edit-course-title">Course Title</label>
+          <input type="text" id="edit-course-title" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-course-desc">Course Description &amp; What You'll Learn</label>
+          <textarea id="edit-course-desc" class="form-control" rows="3" required></textarea>
+        </div>
+        <div class="form-row form-row-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="edit-course-price">Price in NGN (Set 0 for Free)</label>
+            <input type="number" id="edit-course-price" class="form-control" min="0" step="100">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edit-course-level">Skill Level</label>
+            <select id="edit-course-level" class="form-control">
+              <option value="All Levels">All Levels</option>
+              <option value="Beginner">Beginner</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced / Expert</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Banner Customization Palette -->
+        <div class="form-group">
+          <label class="form-label">Banner Style / Ambient Theme</label>
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.75rem;">
+            <button type="button" class="btn-banner-preset" data-preset="gradient-mesh" style="height: 44px; border-radius: 8px; border: 2px solid #3b82f6; background: linear-gradient(135deg, #091a3e 0%, #0f2b5c 55%, #163a75 100%); color: #fff; font-size: 0.75rem; font-weight: 700; cursor: pointer;">
+              Navy Mesh
+            </button>
+            <button type="button" class="btn-banner-preset" data-preset="gradient-emerald" style="height: 44px; border-radius: 8px; border: 1px solid var(--border-color); background: linear-gradient(135deg, #064e3b 0%, #047857 55%, #10b981 100%); color: #fff; font-size: 0.75rem; font-weight: 700; cursor: pointer;">
+              Emerald
+            </button>
+            <button type="button" class="btn-banner-preset" data-preset="gradient-sunset" style="height: 44px; border-radius: 8px; border: 1px solid var(--border-color); background: linear-gradient(135deg, #4c0519 0%, #831843 55%, #db2777 100%); color: #fff; font-size: 0.75rem; font-weight: 700; cursor: pointer;">
+              Sunset
+            </button>
+            <button type="button" class="btn-banner-preset" data-preset="gradient-cyber" style="height: 44px; border-radius: 8px; border: 1px solid var(--border-color); background: linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #4f46e5 100%); color: #fff; font-size: 0.75rem; font-weight: 700; cursor: pointer;">
+              Cyber Indigo
+            </button>
+          </div>
+          <input type="hidden" id="edit-course-banner-preset" value="gradient-mesh">
+          <label class="form-label" for="edit-course-banner-url" style="font-size: 0.8rem; color: var(--text-muted);">Or Custom Banner Image URL (16:9)</label>
+          <input type="url" id="edit-course-banner-url" class="form-control" placeholder="https://images.unsplash.com/... or https://...">
+        </div>
+
+        <div class="form-group" style="border-top: 1px solid var(--border-color); padding-top: 1rem; margin-top: 1rem;">
+          <label class="form-label">Creator Profile Settings (Selfany Style)</label>
+          <input type="url" id="edit-course-creator-avatar" class="form-control" placeholder="Profile picture URL (circular avatar)" style="margin-bottom: 0.5rem;">
+          <input type="text" id="edit-course-creator-bio" class="form-control" placeholder="Creator bio / tagline">
+        </div>
+
+        <!-- Instructor Profile Details -->
+        <div style="border-top: 1px solid var(--border-color); padding-top: 1rem; margin-top: 1rem;">
+          <div style="font-weight: 700; font-size: 0.9rem; color: var(--navy-dark); margin-bottom: 0.5rem;">Instructor Profile &amp; Bio</div>
+          <div class="form-row form-row-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+            <div class="form-group">
+              <label class="form-label" for="edit-instructor-name">Instructor Name</label>
+              <input type="text" id="edit-instructor-name" class="form-control" placeholder="Ada Lovelace">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="edit-instructor-avatar">Avatar / Profile Picture URL</label>
+              <input type="url" id="edit-instructor-avatar" class="form-control" placeholder="https://...">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edit-instructor-bio">Headline &amp; Bio</label>
+            <input type="text" id="edit-instructor-bio" class="form-control" placeholder="Lead Software Engineer &amp; Tech Educator">
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeEditCourseModal()">Cancel</button>
+          <button type="submit" id="btn-submit-edit-course" class="btn btn-primary btn-sm">Save &amp; Update Live Page</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Create Course Cohort -->
+  <div id="modal-course-cohort" class="modal modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 520px; text-align: left;">
+      <div class="modal-header">
+        <div>
+          <span class="badge-role badge-student" style="font-size: 0.7rem;">STUDY GROUP</span>
+          <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">Create Course Cohort Batch</h3>
+        </div>
+        <button class="modal-close" onclick="window.closeCourseCohortModal()">&times;</button>
+      </div>
+      <form id="form-course-cohort" style="margin-top: 1rem;">
+        <div class="form-group">
+          <label class="form-label" for="cohort-batch-title">Cohort Batch Name</label>
+          <input type="text" id="cohort-batch-title" class="form-control" placeholder="e.g. Winter 2026 Batch — Alpha" required>
+        </div>
+        <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="cohort-batch-start">Start Date</label>
+            <input type="date" id="cohort-batch-start" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cohort-batch-seats">Max Student Seats</label>
+            <input type="number" id="cohort-batch-seats" class="form-control" value="30" min="5" max="500">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cohort-batch-desc">Cohort Details &amp; Weekly Schedule</label>
+          <textarea id="cohort-batch-desc" class="form-control" rows="2" placeholder="e.g. Weekly live broadcast every Saturday 4PM WAT with Q&amp;A sessions"></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeCourseCohortModal()">Cancel</button>
+          <button type="submit" id="btn-submit-course-cohort" class="btn btn-primary btn-sm">Add Cohort Batch</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Rimostage Wallet Deposit & Balance -->
+  <div id="modal-wallet" class="modal modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 500px; text-align: left;">
+      <div class="modal-header">
+        <div>
+          <span class="badge-role badge-student" style="font-size: 0.7rem;">INSTANT WALLET</span>
+          <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">My Rimostage Wallet</h3>
+        </div>
+        <button class="modal-close" onclick="window.closeWalletModal()">&times;</button>
+      </div>
+
+      <!-- Wallet Balance Banner -->
+      <div style="background: linear-gradient(135deg, #091a3e 0%, #0f2b5c 60%, #1e4287 100%); color: #ffffff; border-radius: 12px; padding: 1.5rem; margin: 1rem 0; box-shadow: var(--shadow-md);">
+        <div style="font-size: 0.8rem; color: #93c5fd; font-weight: 600; text-transform: uppercase;">Available Balance</div>
+        <div id="modal-wallet-balance-text" style="font-size: 2.25rem; font-weight: 800; margin: 0.35rem 0;">₦0.00</div>
+        <div style="font-size: 0.75rem; color: #cbd5e1;">Available for instant course enrollment, class passes, and stage unlocks.</div>
+      </div>
+
+      <!-- Quick Deposit Form -->
+      <form id="form-quick-deposit" style="margin-top: 1rem;">
+        <div class="form-group">
+          <label class="form-label">Deposit Amount (NGN)</label>
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.5rem;">
+            <button type="button" class="btn btn-secondary btn-sm deposit-preset-btn" data-amt="2000">₦2,000</button>
+            <button type="button" class="btn btn-secondary btn-sm deposit-preset-btn" data-amt="5000">₦5,000</button>
+            <button type="button" class="btn btn-secondary btn-sm deposit-preset-btn" data-amt="10000">₦10,000</button>
+            <button type="button" class="btn btn-secondary btn-sm deposit-preset-btn" data-amt="25000">₦25,000</button>
+          </div>
+          <input type="number" id="quick-deposit-amt" class="form-control" placeholder="Or enter custom amount in ₦" min="500" step="100">
+        </div>
+        <button type="submit" id="btn-quick-deposit-submit" class="btn btn-primary" style="width: 100%; margin-top: 0.75rem;">
+          Fund Wallet Now
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add Lesson Video -->
+  <div id="modal-add-video" class="modal modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 520px; text-align: left;">
+      <div class="modal-header">
+        <h3 style="font-weight: 800; color: var(--navy-dark);">Add Lesson Video</h3>
+        <button class="modal-close" onclick="window.closeLessonVideoModal()">&times;</button>
+      </div>
+      <form id="form-add-video">
+        <div class="form-group">
+          <label class="form-label" for="video-lesson-num">Lesson Number</label>
+          <input type="number" id="video-lesson-num" class="form-control" value="1" min="1" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="video-title">Lesson Title</label>
+          <input type="text" id="video-title" class="form-control" placeholder="e.g. Introduction to Canvas Compositing" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="video-desc">Description</label>
+          <textarea id="video-desc" class="form-control" rows="3" placeholder="Brief outline of lesson topics..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="video-duration">Duration (Minutes)</label>
+          <input type="number" id="video-duration" class="form-control" value="15" min="1" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="video-url">Video Source URL (or Mux Playback ID)</label>
+          <input type="text" id="video-url" class="form-control" placeholder="https://... or Mux ID" required>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
+          <button type="button" class="btn btn-secondary" onclick="window.closeLessonVideoModal()">Cancel</button>
+          <button type="submit" id="btn-submit-video" class="btn btn-primary">Add Lesson Video</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Schedule Course Live Meet -->
+  <div id="modal-course-meet" class="modal modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 520px; text-align: left;">
+      <div class="modal-header">
+        <h3 style="font-weight: 800; color: var(--navy-dark);">Schedule Live Stage for Course</h3>
+        <button class="modal-close" onclick="window.closeCourseMeetModal()">&times;</button>
+      </div>
+      <form id="form-course-meet">
+        <div class="form-group">
+          <label class="form-label" for="cmeet-title">Stage Title</label>
+          <input type="text" id="cmeet-title" class="form-control" placeholder="e.g. Week 1 Live Q&A and Stage Broadcast" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cmeet-date">Date & Time</label>
+          <input type="datetime-local" id="cmeet-date" class="form-control" required>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
+          <button type="button" class="btn btn-secondary" onclick="window.closeCourseMeetModal()">Cancel</button>
+          <button type="submit" id="btn-submit-course-meet" class="btn btn-primary">Schedule Live Stage</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Add Note Modal -->
-  <div id="modal-add-note" class="modal-overlay">
+  <div id="modal-add-note" class="modal modal-overlay" style="display: none;">
     <div class="modal-content">
       <div class="modal-header">
         <h3 style="font-weight: 700;">Add Course Note</h3>
@@ -103,7 +465,7 @@
   </div>
 
   <!-- Add Resource Modal -->
-  <div id="modal-add-resource" class="modal-overlay">
+  <div id="modal-add-resource" class="modal modal-overlay" style="display: none;">
     <div class="modal-content">
       <div class="modal-header">
         <h3 style="font-weight: 700;">Add Resource Link</h3>

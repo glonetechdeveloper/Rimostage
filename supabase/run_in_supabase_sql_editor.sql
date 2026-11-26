@@ -1077,3 +1077,274 @@ CREATE POLICY "Sessions viewable by enrolled members and host" ON public.cohort_
 DROP POLICY IF EXISTS "Hosts can manage sessions" ON public.cohort_sessions;
 CREATE POLICY "Hosts can manage sessions" ON public.cohort_sessions
     FOR ALL TO authenticated USING (cohort_id IN (SELECT id FROM public.cohorts WHERE host_id = auth.uid()));
+
+
+-- =========================================================
+-- PHASE 7: UNIFIED WALLET & FINANCIAL LEDGER SYSTEM
+-- Synchronized for both Learners (Students) and Hosts
+-- =========================================================
+
+-- 1. Wallets Table
+CREATE TABLE IF NOT EXISTS public.wallets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE UNIQUE,
+    balance_kobo BIGINT DEFAULT 0 NOT NULL CHECK (balance_kobo >= 0),
+    currency TEXT DEFAULT 'NGN' NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wallets_user ON public.wallets(user_id);
+
+-- 2. Wallet Transactions (Double-Entry Ledger)
+CREATE TABLE IF NOT EXISTS public.wallet_transactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    wallet_id UUID REFERENCES public.wallets(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    type TEXT NOT NULL CHECK (type IN ('deposit', 'withdrawal', 'purchase', 'earning', 'payout', 'refund')),
+    amount_kobo BIGINT NOT NULL,
+    fee_kobo BIGINT DEFAULT 0 NOT NULL,
+    balance_after_kobo BIGINT,
+    status TEXT DEFAULT 'completed' CHECK (status IN ('pending', 'completed', 'failed', 'reversed')),
+    reference TEXT,
+    description TEXT,
+    metadata JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON public.wallet_transactions(user_id);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_wallet ON public.wallet_transactions(wallet_id);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_created ON public.wallet_transactions(created_at DESC);
+
+-- 3. Payout Requests Table (Host / Learner Withdrawals)
+CREATE TABLE IF NOT EXISTS public.payout_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    amount_kobo BIGINT NOT NULL CHECK (amount_kobo > 0),
+    bank_name TEXT NOT NULL,
+    account_number TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'paid')),
+    admin_notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc', NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payout_user ON public.payout_requests(user_id);
+CREATE INDEX IF NOT EXISTS idx_payout_status ON public.payout_requests(status);
+
+-- Enable RLS on Wallets & Ledger
+ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payout_requests ENABLE ROW LEVEL SECURITY;
+
+-- Wallets RLS Policies
+DROP POLICY IF EXISTS "Users can view their own wallet" ON public.wallets;
+CREATE POLICY "Users can view their own wallet" ON public.wallets
+    FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Users can update their own wallet" ON public.wallets;
+CREATE POLICY "Users can update their own wallet" ON public.wallets
+    FOR UPDATE TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Users can insert their own wallet" ON public.wallets;
+CREATE POLICY "Users can insert their own wallet" ON public.wallets
+    FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+
+-- Transactions RLS Policies
+DROP POLICY IF EXISTS "Users can view their own transactions" ON public.wallet_transactions;
+CREATE POLICY "Users can view their own transactions" ON public.wallet_transactions
+    FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Users can insert transactions" ON public.wallet_transactions;
+CREATE POLICY "Users can insert transactions" ON public.wallet_transactions
+    FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+
+-- Payouts RLS Policies
+DROP POLICY IF EXISTS "Users can view their own payouts" ON public.payout_requests;
+CREATE POLICY "Users can view their own payouts" ON public.payout_requests
+    FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Users can request payouts" ON public.payout_requests;
+CREATE POLICY "Users can request payouts" ON public.payout_requests
+    FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+
+-- Auto-provision Wallet on User Creation
+CREATE OR REPLACE FUNCTION public.handle_user_wallet_provision()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO public.wallets (user_id, balance_kobo, currency)
+    VALUES (NEW.id, 0, 'NGN')
+    ON CONFLICT (user_id) DO NOTHING;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_profile_created_create_wallet ON public.profiles;
+CREATE TRIGGER on_profile_created_create_wallet
+    AFTER INSERT ON public.profiles
+    FOR EACH ROW EXECUTE FUNCTION public.handle_user_wallet_provision();
+
+-- Make sessions.course_id nullable so standalone meets never fail!
+ALTER TABLE public.sessions ALTER COLUMN course_id DROP NOT NULL;
+
+-- Schema migration columns for courses, sessions, and profiles:
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS bio TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS headline TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS account_bank TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS account_number TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS account_name TEXT;
+
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS price_kobo BIGINT DEFAULT 0;
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'General';
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS level TEXT DEFAULT 'All Levels';
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS cohorts JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS modules JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS resources JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS published BOOLEAN DEFAULT true;
+
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS creator_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS price NUMERIC(10, 2) DEFAULT 0.00;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS price_kobo BIGINT DEFAULT 0;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS is_private BOOLEAN DEFAULT false;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS meet_code TEXT;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS passkey TEXT;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+
+-- Cohorts customizations:
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS host_bio TEXT;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS host_avatar_url TEXT;
+
+-- Relax courses creation policy so any authenticated learner or host can publish/create courses
+DROP POLICY IF EXISTS "Allow hosts to create courses" ON public.courses;
+CREATE POLICY "Allow authenticated users to create courses" ON public.courses
+    FOR INSERT TO authenticated WITH CHECK (auth.uid() = host_id);
+
+DROP POLICY IF EXISTS "Allow course host to insert sessions" ON public.sessions;
+CREATE POLICY "Allow authenticated users to insert sessions" ON public.sessions
+    FOR INSERT TO authenticated WITH CHECK (
+        creator_id = auth.uid() OR
+        course_id IS NULL OR
+        EXISTS (
+            SELECT 1 FROM public.courses WHERE id = course_id AND host_id = auth.uid()
+        )
+    );
+
+
+-- ==========================================
+-- COURSE REVIEWS & RATINGS TABLE
+-- ==========================================
+CREATE TABLE IF NOT EXISTS public.course_reviews (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    rating INT CHECK (rating >= 1 AND rating <= 5) NOT NULL,
+    review_text TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(course_id, user_id)
+);
+
+ALTER TABLE public.course_reviews ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can read course reviews" ON public.course_reviews;
+CREATE POLICY "Anyone can read course reviews" ON public.course_reviews
+    FOR SELECT TO public USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can submit reviews" ON public.course_reviews;
+CREATE POLICY "Authenticated users can submit reviews" ON public.course_reviews
+    FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update own reviews" ON public.course_reviews;
+CREATE POLICY "Users can update own reviews" ON public.course_reviews
+    FOR UPDATE TO authenticated USING (auth.uid() = user_id);
+
+-- ==========================================
+-- NOTIFICATIONS TABLE
+-- ==========================================
+CREATE TABLE IF NOT EXISTS public.notifications (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    type TEXT NOT NULL, -- 'enrollment', 'payment', 'meet_reminder', 'cohort_update', 'announcement', 'wallet'
+    title TEXT NOT NULL,
+    body TEXT,
+    is_read BOOLEAN DEFAULT false,
+    link_url TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can read own notifications" ON public.notifications;
+CREATE POLICY "Users can read own notifications" ON public.notifications
+    FOR SELECT TO authenticated USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update own notifications" ON public.notifications;
+CREATE POLICY "Users can update own notifications" ON public.notifications
+    FOR UPDATE TO authenticated USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Service or authenticated insert notifications" ON public.notifications;
+CREATE POLICY "Service or authenticated insert notifications" ON public.notifications
+    FOR INSERT TO authenticated WITH CHECK (true);
+
+-- ==========================================
+-- PROFILES & CREATOR CUSTOMIZATIONS (SELFANY COMPATIBILITY)
+-- ==========================================
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS bio TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS tagline TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS gallery_images JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS event_format TEXT DEFAULT 'online';
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS venue_address TEXT;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS host_bio TEXT;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS host_avatar_url TEXT;
+
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS gallery_images JSONB DEFAULT '[]'::jsonb;
+
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS banner_url TEXT;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS gallery_images JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS event_format TEXT DEFAULT 'online';
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS venue_address TEXT;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS max_tickets INT DEFAULT 100;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS tickets_sold INT DEFAULT 0;
+
+-- ==========================================
+-- EVENT & COHORT TICKETS TABLE
+-- ==========================================
+CREATE TABLE IF NOT EXISTS public.tickets (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    ticket_code TEXT UNIQUE NOT NULL,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    buyer_name TEXT,
+    buyer_email TEXT,
+    item_type TEXT NOT NULL, -- 'in_person_event', 'cohort', 'meet', 'course'
+    item_id TEXT NOT NULL,
+    item_title TEXT NOT NULL,
+    event_format TEXT DEFAULT 'in_person',
+    venue_address TEXT,
+    scheduled_at TIMESTAMPTZ,
+    quantity INT DEFAULT 1 NOT NULL,
+    amount_kobo BIGINT DEFAULT 0 NOT NULL,
+    reference TEXT NOT NULL,
+    status TEXT DEFAULT 'valid' NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.tickets ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own tickets" ON public.tickets;
+CREATE POLICY "Users can view their own tickets" ON public.tickets
+    FOR SELECT TO authenticated USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Authenticated users can create tickets" ON public.tickets;
+CREATE POLICY "Authenticated users can create tickets" ON public.tickets
+    FOR INSERT TO authenticated WITH CHECK (true);
+
