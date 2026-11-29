@@ -345,6 +345,20 @@
             </div>
           </div>
 
+          <!-- Recent Activity & Continue Where You Left Off -->
+          <div style="margin-bottom: 2.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 0.75rem; flex-wrap: wrap;">
+              <div>
+                <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Recent Activity</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Jump back into the last live meet, course video, or replay you opened.</div>
+              </div>
+              <button id="btn-clear-recent-activity" class="btn btn-secondary btn-sm" type="button" style="display: none;">Clear History</button>
+            </div>
+            <div id="overview-recent-activity-grid" class="grid">
+              <!-- Loaded via dashboard-app.js -->
+            </div>
+          </div>
+
           <!-- Upcoming Live Sessions Grid -->
           <div style="margin-bottom: 2.5rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">

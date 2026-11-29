@@ -5,6 +5,7 @@
 import { getCurrentUser, getSupabase, apiFetch } from './supabase.js';
 import { protectPage } from './auth.js';
 import { initiateCheckout } from './checkout.js';
+import { recordRecentActivity } from './activity.js';
 
 let currentUser = null;
 let currentItem = null;
@@ -76,6 +77,15 @@ async function loadRecording(recordingId) {
     // Initialize Mux Player with signed playback token
     await initializeMuxPlayer(rec.mux_playback_id, { recordingId: rec.id });
 
+    recordRecentActivity({
+      userId: currentUser?.user?.id,
+      type: 'Replay',
+      title,
+      subtitle: course?.title || 'Recorded Session',
+      url: window.location.pathname + window.location.search,
+      itemId: rec.id
+    });
+
     // Track replay view count (Phase 5)
     apiFetch('/api/views/increment', {
       method: 'POST',
@@ -126,6 +136,15 @@ async function loadCourseVideo(videoId) {
 
     // Initialize Mux Player
     await initializeMuxPlayer(video.mux_playback_id, { videoId: video.id });
+
+    recordRecentActivity({
+      userId: currentUser?.user?.id,
+      type: 'Course Video',
+      title,
+      subtitle: course?.title || 'Course Lesson',
+      url: window.location.pathname + window.location.search,
+      itemId: video.id
+    });
 
     // Track course video view count (Phase 5)
     apiFetch('/api/views/increment', {

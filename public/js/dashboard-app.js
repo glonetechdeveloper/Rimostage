@@ -6,6 +6,7 @@
 import { getSupabase, getCurrentUser, getApiBaseUrl, parseJsonResponse, apiFetch } from './supabase.js';
 import { validateStrongPassword } from './auth.js';
 import { initInactivityAutoLogout } from './inactivity.js';
+import { getRecentActivities, clearRecentActivities, formatRelativeTime } from './activity.js';
 
 let currentUser = null;
 let currentRole = 'student';
@@ -939,7 +940,75 @@ async function loadStudioData() {
 }
 
 // --- 9. OVERVIEW DATA ---
+function renderRecentActivities() {
+  const grid = document.getElementById('overview-recent-activity-grid');
+  const clearBtn = document.getElementById('btn-clear-recent-activity');
+  if (!grid) return;
+
+  const userId = currentUser?.user?.id;
+  const items = getRecentActivities(userId, 6);
+
+  if (clearBtn) {
+    clearBtn.style.display = items.length > 0 ? 'inline-flex' : 'none';
+    clearBtn.onclick = () => {
+      clearRecentActivities(userId);
+      renderRecentActivities();
+    };
+  }
+
+  if (items.length === 0) {
+    grid.innerHTML = `
+      <div class="card" style="grid-column: 1 / -1; text-align: center; padding: 1.75rem; border: 1px dashed var(--border-color); background: var(--bg-surface);">
+        <div style="font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">No recent activity yet</div>
+        <div style="font-size: 0.85rem; color: var(--text-secondary);">When you join a live meet, watch a course video, or open a replay, it will appear here for quick access.</div>
+      </div>
+    `;
+    return;
+  }
+
+  const badgeColors = {
+    'Live Meet': 'background: rgba(220, 38, 38, 0.1); color: #dc2626;',
+    'Course Video': 'background: rgba(15, 43, 92, 0.1); color: var(--blue-primary);',
+    'Replay': 'background: rgba(5, 150, 105, 0.1); color: #059669;',
+    'Course': 'background: rgba(22, 58, 117, 0.1); color: var(--blue-cobalt);',
+    'Cohort': 'background: rgba(217, 119, 6, 0.1); color: #d97706;'
+  };
+
+  const actionLabels = {
+    'Live Meet': 'Rejoin Meet',
+    'Course Video': 'Resume Video',
+    'Replay': 'Watch Replay',
+    'Course': 'Open Course',
+    'Cohort': 'Open Cohort'
+  };
+
+  grid.innerHTML = items.map(item => `
+    <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.85rem;">
+      <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.55rem;">
+          <span style="font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.2rem 0.6rem; border-radius: 999px; ${badgeColors[item.type] || 'background: var(--bg-input); color: var(--blue-primary);'}">
+            ${escapeHtml(item.type)}
+          </span>
+          <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">
+            ${escapeHtml(formatRelativeTime(item.timestamp))}
+          </span>
+        </div>
+        <div style="font-size: 1rem; font-weight: 800; color: var(--navy-dark); line-height: 1.35;">
+          ${escapeHtml(item.title)}
+        </div>
+        ${item.subtitle ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 0.25rem;">${escapeHtml(item.subtitle)}</div>` : ''}
+      </div>
+      <div style="display: flex; justify-content: flex-end;">
+        <a href="${escapeHtml(item.url)}" class="btn btn-primary btn-sm" style="border-radius: 999px;">
+          ${escapeHtml(actionLabels[item.type] || 'Resume')}
+        </a>
+      </div>
+    </div>
+  `).join('');
+}
+
 async function loadOverviewData() {
+  renderRecentActivities();
   const sb = await getSupabase();
   const nextMeetEl = document.getElementById('overview-next-meet-banner');
   const upcomingGrid = document.getElementById('overview-upcoming-grid');

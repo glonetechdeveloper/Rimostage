@@ -6,6 +6,7 @@ import { getCurrentUser, getSupabase, apiFetch } from './supabase.js';
 import { StageCompositor, LayoutModes } from './stage.js';
 import { RoomChat } from './chat.js';
 import { RoomNotesManager } from './notes.js';
+import { recordRecentActivity } from './activity.js';
 
 let livekitRoom = null;
 let stageCompositor = null;
@@ -20,6 +21,7 @@ let isAudioOnlyMode = false;
 let remoteVideoPublication = null;
 let activeEgressId = null;
 let isRecordingActive = false;
+const raisedHands = new Set();
 
 export async function initRoom() {
   currentUser = await getCurrentUser().catch(() => null);
@@ -157,19 +159,35 @@ function setupUI() {
   document.getElementById('room-title').textContent = currentSession.title;
   document.getElementById('course-name').textContent = currentSession.course_title;
 
+  const bottomRoomCode = document.getElementById('bottom-room-code');
+  if (bottomRoomCode) {
+    bottomRoomCode.textContent = currentSession.livekit_room_name || 'Rimostage Live';
+  }
+
+  const waitingInitials = document.getElementById('stage-waiting-initials');
+  const waitingTitle = document.getElementById('stage-waiting-title');
+  const waitingSub = document.getElementById('stage-waiting-sub');
+  const displayName = currentUser?.profile?.full_name || 'Rimostage';
+  if (waitingInitials) {
+    waitingInitials.textContent = getInitials(displayName);
+  }
+
   const hostPanel = document.getElementById('host-controls-panel');
   const stageCanvas = document.getElementById('stage-canvas');
   const studentVideo = document.getElementById('student-video-element');
   const lowDataBtn = document.getElementById('btn-low-data');
+  const waitingOverlay = document.getElementById('stage-waiting-overlay');
 
   if (isHost) {
     // Host sees the compositing Canvas
     stageCanvas.style.display = 'block';
     studentVideo.style.display = 'none';
+    if (waitingOverlay) waitingOverlay.style.display = 'none';
     if (hostPanel) hostPanel.style.display = 'block';
 
     // Show host overlay tabs and stage toolbars
     document.getElementById('tab-overlays-btn')?.style.setProperty('display', 'block');
+    document.getElementById('btn-drawer-overlays')?.style.setProperty('display', 'inline-flex');
     document.getElementById('host-media-toolbar')?.style.setProperty('display', 'flex');
 
     // Setup host record toggle
@@ -204,8 +222,11 @@ function setupUI() {
     // Student sees the received video track element
     stageCanvas.style.display = 'none';
     studentVideo.style.display = 'block';
+    if (waitingTitle) waitingTitle.textContent = 'Waiting for Host Stage...';
+    if (waitingSub) waitingSub.textContent = 'You are connected. Video and slides will appear as soon as the host starts.';
     if (hostPanel) hostPanel.style.display = 'none';
     document.getElementById('tab-overlays-btn')?.style.setProperty('display', 'none');
+    document.getElementById('btn-drawer-overlays')?.style.setProperty('display', 'none');
     document.getElementById('host-media-toolbar')?.style.setProperty('display', 'none');
 
     // Show Low-Data toggle for students
@@ -222,14 +243,20 @@ function setupUI() {
     document.getElementById('btn-dismiss-consent')?.addEventListener('click', () => {
       document.getElementById('student-consent-notice')?.style.setProperty('display', 'none');
     });
+
+    setupParticipantMediaControls();
   }
 
-  // Setup sidebar tab switches
+  // Setup Zoom/Meet drawer, views, popovers, and tools
   setupTabNavigation();
+  setupDrawerAndPopovers();
+  setupViewSwitcher();
+  setupCopyInviteLink();
   setupSessionTimer();
   setupFullscreenToggle();
   setupReactionsAndHandRaise();
   setupPersonalNotepad();
+  renderParticipants();
   if (isHost) {
     setupBroadcastEffects();
   }
@@ -241,7 +268,7 @@ function setupUI() {
         await stopRecording();
       }
       if (livekitRoom) livekitRoom.disconnect();
-      window.location.href = isHost ? '/host-dashboard.html' : '/student-dashboard.html';
+      window.location.href = isHost ? '/host-dashboard.html' : (currentUser?.isGuest ? '/index.html' : '/student-dashboard.html');
     }
   });
 }
@@ -302,6 +329,15 @@ async function joinRoom() {
     console.log(`Connecting to LiveKit room: ${roomName} at ${livekitUrl}...`);
     await livekitRoom.connect(livekitUrl, token);
     console.log('Connected to LiveKit room!');
+
+    recordRecentActivity({
+      userId: currentUser?.user?.id,
+      type: 'Live Meet',
+      title: currentSession.title || 'Live Classroom',
+      subtitle: currentSession.course_title || 'Interactive Stage',
+      url: window.location.pathname + window.location.search,
+      itemId: currentSession.id || currentSession.livekit_room_name
+    });
 
     // Initialize Chat & Notes modules with host moderation support
     new RoomChat({
@@ -446,6 +482,8 @@ function setupRoomEvents(room) {
     if (track.kind === 'video') {
       remoteVideoPublication = publication;
       const studentVideo = document.getElementById('student-video-element');
+      const waitingOverlay = document.getElementById('stage-waiting-overlay');
+      if (waitingOverlay) waitingOverlay.style.display = 'none';
       track.attach(studentVideo);
       studentVideo.play().catch(e => console.warn('Video playback notice:', e));
     } else if (track.kind === 'audio') {
@@ -504,25 +542,40 @@ function setupRoomEvents(room) {
           stageCompositor.triggerReaction(msg.emoji);
         }
       } else if (msg.type === 'hand_raise') {
-        const sender = msg.senderName || participant?.name || 'A student';
-        showHandRaiseToast(`${sender} raised their hand! `);
+        const sender = msg.senderName || participant?.name || 'Attendee';
+        if (participant?.identity) raisedHands.add(participant.identity);
+        showHandRaiseToast(`${sender} raised their hand`);
+        renderParticipants();
+      } else if (msg.type === 'chat') {
+        const sidebar = document.getElementById('room-sidebar');
+        const chatTab = document.getElementById('tab-chat');
+        const dot = document.getElementById('chat-unread-dot');
+        if (dot && (sidebar?.classList.contains('collapsed') || !chatTab?.classList.contains('active'))) {
+          dot.style.display = 'block';
+        }
       }
     } catch {
       // not a recognized JSON data message
     }
   });
 
-  // Track active participant count
+  // Track active participant count & tiles
   const updateAttendeeCount = () => {
     const el = document.getElementById('attendee-count');
-    if (el && livekitRoom) {
-      const total = (livekitRoom.participants?.size || 0) + 1;
-      el.textContent = total;
-    }
+    const panelCount = document.getElementById('people-panel-count');
+    const total = livekitRoom ? (livekitRoom.participants?.size || 0) + 1 : 1;
+    if (el) el.textContent = total;
+    if (panelCount) panelCount.textContent = `${total} active`;
+    renderParticipants();
   };
 
   room.on('participantConnected', updateAttendeeCount);
-  room.on('participantDisconnected', updateAttendeeCount);
+  room.on('participantDisconnected', (participant) => {
+    if (participant?.identity) raisedHands.delete(participant.identity);
+    updateAttendeeCount();
+  });
+  room.on('trackMuted', renderParticipants);
+  room.on('trackUnmuted', renderParticipants);
   updateAttendeeCount();
 }
 
@@ -642,8 +695,10 @@ function setupHostControlListeners() {
       isAudioMuted = !isAudioMuted;
       cameraMediaStream.getAudioTracks().forEach(t => (t.enabled = !isAudioMuted));
       const btn = document.getElementById('btn-toggle-mic');
-      btn.textContent = isAudioMuted ? 'Unmute' : 'Mic';
-      btn.className = isAudioMuted ? 'btn btn-danger btn-sm' : 'btn btn-secondary btn-sm';
+      const label = btn?.querySelector('.ctrl-label');
+      if (label) label.textContent = isAudioMuted ? 'Unmute' : 'Mic';
+      btn?.classList.toggle('is-muted', isAudioMuted);
+      renderParticipants();
     }
   });
 
@@ -653,29 +708,36 @@ function setupHostControlListeners() {
       isVideoMuted = !isVideoMuted;
       cameraMediaStream.getVideoTracks().forEach(t => (t.enabled = !isVideoMuted));
       const btn = document.getElementById('btn-toggle-cam');
-      btn.textContent = isVideoMuted ? 'Start Video' : 'Cam';
-      btn.className = isVideoMuted ? 'btn btn-danger btn-sm' : 'btn btn-secondary btn-sm';
+      const label = btn?.querySelector('.ctrl-label');
+      if (label) label.textContent = isVideoMuted ? 'Start Video' : 'Camera';
+      btn?.classList.toggle('is-muted', isVideoMuted);
+      renderParticipants();
     }
   });
 
   // Screen share toggle
   document.getElementById('btn-toggle-screen')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-toggle-screen');
+    const label = btn?.querySelector('.ctrl-label');
     if (screenMediaStream) {
       // Stop screen share
       screenMediaStream.getTracks().forEach(t => t.stop());
       screenMediaStream = null;
       stageCompositor.setScreenStream(null);
-      document.getElementById('btn-toggle-screen').textContent = 'Share Screen';
+      if (label) label.textContent = 'Share Screen';
+      btn?.classList.remove('is-active');
     } else {
       try {
         screenMediaStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
         stageCompositor.setScreenStream(screenMediaStream);
-        document.getElementById('btn-toggle-screen').textContent = 'Stop Share';
+        if (label) label.textContent = 'Stop Share';
+        btn?.classList.add('is-active');
 
         screenMediaStream.getVideoTracks()[0].onended = () => {
           screenMediaStream = null;
           stageCompositor.setScreenStream(null);
-          document.getElementById('btn-toggle-screen').textContent = 'Share Screen';
+          if (label) label.textContent = 'Share Screen';
+          btn?.classList.remove('is-active');
         };
       } catch (err) {
         console.warn('Screen share error or cancelled:', err);
@@ -686,10 +748,15 @@ function setupHostControlListeners() {
   // Layout mode buttons
   document.querySelectorAll('.btn-layout').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.btn-layout').forEach(b => b.classList.remove('btn-primary'));
+      document.querySelectorAll('.btn-layout').forEach(b => {
+        b.classList.remove('btn-primary');
+        b.classList.add('btn-secondary');
+      });
+      btn.classList.remove('btn-secondary');
       btn.classList.add('btn-primary');
       const mode = btn.getAttribute('data-layout');
       stageCompositor.setLayoutMode(mode);
+      document.getElementById('layout-popover')?.classList.remove('open');
     });
   });
 
@@ -725,20 +792,281 @@ function setupHostControlListeners() {
   bannerTextInput?.addEventListener('input', updateBanner);
 }
 
-function setupTabNavigation() {
+function setupParticipantMediaControls() {
+  const micBtn = document.getElementById('btn-toggle-mic');
+  const camBtn = document.getElementById('btn-toggle-cam');
+
+  // Participants start muted by default in live classes
+  isAudioMuted = true;
+  isVideoMuted = true;
+  if (micBtn) {
+    micBtn.classList.add('is-muted');
+    const lbl = micBtn.querySelector('.ctrl-label');
+    if (lbl) lbl.textContent = 'Unmute';
+  }
+  if (camBtn) {
+    camBtn.classList.add('is-muted');
+    const lbl = camBtn.querySelector('.ctrl-label');
+    if (lbl) lbl.textContent = 'Start Video';
+  }
+
+  micBtn?.addEventListener('click', async () => {
+    try {
+      if (!livekitRoom?.localParticipant) return;
+      isAudioMuted = !isAudioMuted;
+      await livekitRoom.localParticipant.setMicrophoneEnabled(!isAudioMuted);
+      micBtn.classList.toggle('is-muted', isAudioMuted);
+      const lbl = micBtn.querySelector('.ctrl-label');
+      if (lbl) lbl.textContent = isAudioMuted ? 'Unmute' : 'Mic';
+      renderParticipants();
+    } catch (err) {
+      console.warn('Mic toggle notice:', err.message);
+    }
+  });
+
+  camBtn?.addEventListener('click', async () => {
+    try {
+      if (!livekitRoom?.localParticipant) return;
+      isVideoMuted = !isVideoMuted;
+      await livekitRoom.localParticipant.setCameraEnabled(!isVideoMuted);
+      camBtn.classList.toggle('is-muted', isVideoMuted);
+      const lbl = camBtn.querySelector('.ctrl-label');
+      if (lbl) lbl.textContent = isVideoMuted ? 'Start Video' : 'Camera';
+      renderParticipants();
+    } catch (err) {
+      console.warn('Camera toggle notice:', err.message);
+    }
+  });
+}
+
+function openDrawerTab(tabId) {
+  const sidebar = document.getElementById('room-sidebar');
+  if (sidebar) sidebar.classList.remove('collapsed');
+
   const tabBtns = document.querySelectorAll('.tab-btn');
   const tabContents = document.querySelectorAll('.tab-content');
+  const titleEl = document.getElementById('drawer-title');
 
-  tabBtns.forEach(btn => {
+  tabBtns.forEach(b => {
+    const isMatch = b.getAttribute('data-tab') === tabId;
+    b.classList.toggle('active', isMatch);
+    if (isMatch && titleEl && b.dataset.title) {
+      titleEl.textContent = b.dataset.title;
+    }
+  });
+  tabContents.forEach(c => c.classList.toggle('active', c.id === tabId));
+
+  // Sync bottom bar drawer toggle states
+  const drawerMap = {
+    'tab-people': 'btn-drawer-people',
+    'tab-chat': 'btn-drawer-chat',
+    'tab-notes': 'btn-drawer-notes',
+    'tab-overlays': 'btn-drawer-overlays'
+  };
+  Object.entries(drawerMap).forEach(([tId, btnId]) => {
+    document.getElementById(btnId)?.classList.toggle('is-active', tId === tabId);
+  });
+
+  if (tabId === 'tab-chat') {
+    const dot = document.getElementById('chat-unread-dot');
+    if (dot) dot.style.display = 'none';
+  }
+}
+
+function toggleDrawerTab(tabId) {
+  const sidebar = document.getElementById('room-sidebar');
+  const targetBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+  const isAlreadyOpen = sidebar && !sidebar.classList.contains('collapsed') && targetBtn?.classList.contains('active');
+  if (isAlreadyOpen) {
+    closeDrawer();
+  } else {
+    openDrawerTab(tabId);
+  }
+}
+
+function closeDrawer() {
+  const sidebar = document.getElementById('room-sidebar');
+  if (sidebar) sidebar.classList.add('collapsed');
+  ['btn-drawer-people', 'btn-drawer-chat', 'btn-drawer-notes', 'btn-drawer-overlays'].forEach(id => {
+    document.getElementById(id)?.classList.remove('is-active');
+  });
+}
+
+function setupTabNavigation() {
+  document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      tabBtns.forEach(b => b.classList.remove('active'));
-      tabContents.forEach(c => c.classList.remove('active'));
-
-      btn.classList.add('active');
-      const targetId = btn.getAttribute('data-tab');
-      document.getElementById(targetId)?.classList.add('active');
+      openDrawerTab(btn.getAttribute('data-tab'));
     });
   });
+
+  document.getElementById('btn-close-drawer')?.addEventListener('click', closeDrawer);
+  document.getElementById('btn-drawer-people')?.addEventListener('click', () => toggleDrawerTab('tab-people'));
+  document.getElementById('btn-drawer-chat')?.addEventListener('click', () => toggleDrawerTab('tab-chat'));
+  document.getElementById('btn-drawer-notes')?.addEventListener('click', () => toggleDrawerTab('tab-notes'));
+  document.getElementById('btn-drawer-overlays')?.addEventListener('click', () => toggleDrawerTab('tab-overlays'));
+
+  // Collapse drawer by default on small mobile screens so video stage is primary
+  if (window.innerWidth <= 900) {
+    closeDrawer();
+  }
+}
+
+function setupDrawerAndPopovers() {
+  const reactBtn = document.getElementById('btn-reactions-menu');
+  const reactPop = document.getElementById('reactions-popover');
+  const layoutBtn = document.getElementById('btn-layout-menu');
+  const layoutPop = document.getElementById('layout-popover');
+
+  reactBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    layoutPop?.classList.remove('open');
+    reactPop?.classList.toggle('open');
+  });
+
+  layoutBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    reactPop?.classList.remove('open');
+    layoutPop?.classList.toggle('open');
+  });
+
+  document.addEventListener('click', () => {
+    reactPop?.classList.remove('open');
+    layoutPop?.classList.remove('open');
+  });
+}
+
+function setupViewSwitcher() {
+  const btnSpeaker = document.getElementById('btn-view-speaker');
+  const btnGrid = document.getElementById('btn-view-grid');
+  const speakerView = document.getElementById('speaker-view-container');
+  const gridView = document.getElementById('gallery-grid-container');
+
+  btnSpeaker?.addEventListener('click', () => {
+    btnSpeaker.classList.add('active');
+    btnGrid?.classList.remove('active');
+    if (speakerView) speakerView.style.display = 'flex';
+    gridView?.classList.remove('active');
+  });
+
+  btnGrid?.addEventListener('click', () => {
+    btnGrid.classList.add('active');
+    btnSpeaker?.classList.remove('active');
+    if (speakerView) speakerView.style.display = 'none';
+    gridView?.classList.add('active');
+    renderParticipants();
+  });
+}
+
+function setupCopyInviteLink() {
+  const btn = document.getElementById('btn-copy-room-link');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('host');
+      if (url.searchParams.get('role') === 'host') url.searchParams.delete('role');
+      await navigator.clipboard.writeText(url.toString());
+      const span = btn.querySelector('span');
+      if (span) {
+        const orig = span.textContent;
+        span.textContent = 'Copied!';
+        setTimeout(() => { span.textContent = orig; }, 2000);
+      }
+    } catch {
+      alert('Copy this link to invite guests:\n' + window.location.href);
+    }
+  });
+}
+
+function getInitials(name) {
+  const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function renderParticipants() {
+  const filmstrip = document.getElementById('participant-filmstrip');
+  const grid = document.getElementById('gallery-grid-container');
+  const list = document.getElementById('people-list-container');
+  if (!filmstrip && !grid && !list) return;
+
+  const myId = currentUser?.user?.id || 'local';
+  const myName = currentUser?.profile?.full_name || 'You';
+  const participants = [
+    {
+      identity: myId,
+      name: `${myName} (You)`,
+      rawName: myName,
+      isLocal: true,
+      isHostParticipant: isHost,
+      isMuted: isAudioMuted,
+      handRaised: raisedHands.has(myId)
+    }
+  ];
+
+  if (livekitRoom?.participants) {
+    livekitRoom.participants.forEach((p) => {
+      const audioPub = Array.from(p.audioTracks?.values?.() || [])[0];
+      participants.push({
+        identity: p.identity,
+        name: p.name || p.identity || 'Attendee',
+        rawName: p.name || p.identity || 'Attendee',
+        isLocal: false,
+        isHostParticipant: false,
+        isMuted: audioPub ? audioPub.isMuted : true,
+        handRaised: raisedHands.has(p.identity)
+      });
+    });
+  }
+
+  const tileHtml = (p) => `
+    <div class="participant-tile ${p.isHostParticipant ? 'is-host' : ''} ${p.handRaised ? 'hand-raised' : ''}">
+      ${p.handRaised ? '<span class="participant-hand-badge">Hand Raised</span>' : ''}
+      <div class="participant-avatar" style="background: ${p.isHostParticipant ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : '#374151'};">
+        ${escapeHtml(getInitials(p.rawName))}
+      </div>
+      <div class="participant-tile-footer">
+        <span class="participant-name-pill">${escapeHtml(p.name)}</span>
+        ${p.isMuted ? `
+          <span class="participant-status-badge" title="Muted">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path></svg>
+          </span>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  if (filmstrip) filmstrip.innerHTML = participants.map(tileHtml).join('');
+  if (grid) grid.innerHTML = participants.map(tileHtml).join('');
+
+  if (list) {
+    list.innerHTML = participants.map(p => `
+      <div class="people-row">
+        <div style="display: flex; align-items: center; gap: 0.65rem; min-width: 0;">
+          <div style="width: 34px; height: 34px; border-radius: 50%; background: ${p.isHostParticipant ? '#2563eb' : '#374151'}; color: #fff; font-weight: 800; font-size: 0.78rem; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            ${escapeHtml(getInitials(p.rawName))}
+          </div>
+          <div style="min-width: 0;">
+            <div style="font-size: 0.84rem; font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${escapeHtml(p.name)}
+            </div>
+            <div style="font-size: 0.72rem; color: var(--meet-muted);">
+              ${p.isHostParticipant ? 'Host' : 'Participant'}${p.handRaised ? ' • Hand Raised' : ''}
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.35rem; flex-shrink: 0;">
+          <span style="font-size: 0.72rem; font-weight: 700; color: ${p.isMuted ? '#f87171' : '#34d399'};">
+            ${p.isMuted ? 'Muted' : 'Live'}
+          </span>
+          ${isHost && !p.isLocal ? `
+            <button class="btn btn-danger btn-sm" type="button" style="padding: 0.15rem 0.5rem; font-size: 0.7rem; border-radius: 999px;" onclick="window.moderateRemoveUser('${escapeHtml(p.identity)}', '${escapeHtml(p.rawName)}')">Remove</button>
+          ` : ''}
+        </div>
+      </div>
+    `).join('');
+  }
 }
 
 
@@ -768,18 +1096,20 @@ function setupFullscreenToggle() {
   if (!btn || !viewport) return;
 
   btn.addEventListener('click', () => {
+    const label = btn.querySelector('span');
     if (!document.fullscreenElement) {
       viewport.requestFullscreen?.().catch(() => {});
-      btn.textContent = 'Exit Cinema';
+      if (label) label.textContent = 'Exit Cinema';
     } else {
       document.exitFullscreen?.().catch(() => {});
-      btn.textContent = ' Cinema Mode';
+      if (label) label.textContent = 'Cinema';
     }
   });
 
   document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) {
-      btn.textContent = ' Cinema Mode';
+    const label = btn.querySelector('span');
+    if (!document.fullscreenElement && label) {
+      label.textContent = 'Cinema';
     }
   });
 }
@@ -789,14 +1119,17 @@ function setupReactionsAndHandRaise() {
   document.querySelectorAll('.btn-reaction').forEach(btn => {
     if (btn.id === 'btn-raise-hand') return;
     btn.addEventListener('click', () => {
-      const emoji = btn.dataset.emoji || 'Applaud';
-      triggerLocalAndBroadcastReaction(emoji);
+      const label = btn.dataset.emoji || 'Applaud';
+      triggerLocalAndBroadcastReaction(label);
+      document.getElementById('reactions-popover')?.classList.remove('open');
     });
   });
 
   const handBtn = document.getElementById('btn-raise-hand');
+  const handLabel = document.getElementById('raise-hand-label');
   if (handBtn) {
     handBtn.addEventListener('click', () => {
+      const myId = currentUser?.user?.id || 'local';
       const name = currentUser?.profile?.full_name || currentUser?.user?.email?.split('@')[0] || 'Attendee';
       // Broadcast via LiveKit Data Channel
       if (livekitRoom?.localParticipant) {
@@ -804,9 +1137,17 @@ function setupReactionsAndHandRaise() {
         const data = encoder.encode(JSON.stringify({ type: 'hand_raise', senderName: name }));
         livekitRoom.localParticipant.publishData(data, { reliable: true });
       }
-      showHandRaiseToast('You raised your hand! ');
-      handBtn.textContent = ' Hand Raised';
-      setTimeout(() => { handBtn.textContent = ' Raise Hand'; }, 5000);
+      raisedHands.add(myId);
+      renderParticipants();
+      showHandRaiseToast('You raised your hand');
+      handBtn.classList.add('is-active');
+      if (handLabel) handLabel.textContent = 'Hand Raised';
+      setTimeout(() => {
+        raisedHands.delete(myId);
+        renderParticipants();
+        handBtn.classList.remove('is-active');
+        if (handLabel) handLabel.textContent = 'Raise Hand';
+      }, 5000);
     });
   }
 }
@@ -954,11 +1295,11 @@ function setupBroadcastEffects() {
         });
       }
 
-      pushBtn.textContent = '✓ Live on Video Stage';
+      pushBtn.textContent = 'Live on Stage';
       pushBtn.classList.remove('btn-primary');
       pushBtn.classList.add('btn-success');
       setTimeout(() => {
-        pushBtn.textContent = ' Push Live to Video Stage';
+        pushBtn.textContent = 'Push Live to Stage';
         pushBtn.classList.remove('btn-success');
         pushBtn.classList.add('btn-primary');
       }, 3000);
@@ -1030,7 +1371,7 @@ function renderPresetCards() {
             ${escapeHtml(card.tag)} • ${escapeHtml(card.theme)}
           </span>
           <button class="btn ${isActive ? 'btn-danger' : 'btn-primary'} btn-sm" onclick="window.toggleStagePreset(${idx})" style="font-size: 0.72rem; padding: 0.2rem 0.65rem; border-radius: 999px;">
-            ${isActive ? 'Dismiss' : '▶ Show on Stage'}
+            ${isActive ? 'Dismiss' : 'Show on Stage'}
           </button>
         </div>
         <div style="font-weight: 800; font-size: 0.88rem; color: #ffffff;">${escapeHtml(card.title)}</div>

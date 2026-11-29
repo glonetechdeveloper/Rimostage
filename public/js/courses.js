@@ -5,6 +5,7 @@ import { getSupabase } from './supabase.js';
 import { protectPage } from './auth.js';
 import { initiateCheckout, formatKoboToNGN } from './checkout.js';
 import { initInactivityAutoLogout } from './inactivity.js';
+import { recordRecentActivity } from './activity.js';
 
 let currentUser = null;
 let courseId = null;
@@ -147,6 +148,15 @@ async function loadCourseDetails() {
 
   currentCourse = course;
   isHost = (course.host_id === currentUser.user.id) || (currentUser.profile?.role === 'host');
+
+  recordRecentActivity({
+    userId: currentUser?.user?.id,
+    type: 'Course',
+    title: course.title || 'Course',
+    subtitle: course.profiles?.full_name ? `By ${course.profiles.full_name}` : 'Course Page',
+    url: window.location.pathname + window.location.search,
+    itemId: course.id
+  });
 
   // Verify Enrollment
   if (isHost) {

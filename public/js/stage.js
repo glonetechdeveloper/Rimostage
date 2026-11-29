@@ -161,19 +161,18 @@ export class StageCompositor {
     }
   }
 
-  triggerReaction(emoji) {
-    const symbols = ['Applaud', 'Fire', 'Insight', 'Heart', 'Celebrate', '‍️'];
-    const chosen = emoji || symbols[Math.floor(Math.random() * symbols.length)];
+  triggerReaction(label) {
+    const symbols = ['Applaud', 'Fire', 'Insight', 'Heart', 'Celebrate'];
+    const chosen = label || symbols[Math.floor(Math.random() * symbols.length)];
     // Spawn 2 to 3 particles
     for (let i = 0; i < 3; i++) {
       this.particles.push({
-        emoji: chosen,
+        label: chosen,
         x: this.width * 0.75 + (Math.random() * 240 - 120),
-        y: this.height - 80 - (Math.random() * 40),
-        vx: (Math.random() - 0.5) * 1.5,
-        vy: -(2.5 + Math.random() * 2.5),
-        alpha: 1,
-        size: 32 + Math.floor(Math.random() * 16)
+        y: this.height - 90 - (Math.random() * 40),
+        vx: (Math.random() - 0.5) * 1.4,
+        vy: -(2.2 + Math.random() * 2.2),
+        alpha: 1
       });
     }
   }
@@ -556,23 +555,44 @@ export class StageCompositor {
 
   drawParticles() {
     const { ctx } = this;
+    const palette = {
+      Applaud: '#38bdf8',
+      Fire: '#f97316',
+      Insight: '#facc15',
+      Heart: '#f43f5e',
+      Celebrate: '#a855f7'
+    };
     ctx.save();
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx;
       p.y += p.vy;
-      p.alpha -= 0.016;
+      p.alpha -= 0.015;
 
       if (p.alpha <= 0) {
         this.particles.splice(i, 1);
         continue;
       }
 
+      const label = p.label || p.emoji || 'Applaud';
+      const accent = palette[label] || '#3b82f6';
+
       ctx.globalAlpha = Math.max(0, p.alpha);
-      ctx.font = `${p.size}px -apple-system, sans-serif`;
+      ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const pillW = Math.max(82, ctx.measureText(label).width + 26);
+      const pillH = 30;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, p.x - pillW / 2, p.y - pillH / 2, pillW, pillH, 15);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.emoji, p.x, p.y);
+      ctx.fillText(label, p.x, p.y + 1);
     }
     ctx.restore();
   }

@@ -604,23 +604,5 @@
     // 3. Ensure all content is immediately marked visible
     document.querySelectorAll('.reveal-on-scroll').forEach(el => el.classList.add('is-visible'));
   </script>
-
-  <script type="module">
-    import { getCurrentUser } from './js/supabase.js';
-
-    // Check if user is logged in to update navbar links without redirecting away from landing page
-    getCurrentUser().then(current => {
-      if (current) {
-        const navUser = document.getElementById('nav-user');
-        const role = current.profile?.role || 'student';
-        const targetDashboard = role === 'host' ? 'host-dashboard.html' : 'student-dashboard.html';
-        if (navUser) {
-          navUser.innerHTML = `
-            <a href="${targetDashboard}" class="btn btn-primary btn-sm">Go to Dashboard</a>
-          `;
-        }
-      }
-    }).catch(() => {});
-  </script>
 </body>
 </html>
