@@ -3,66 +3,1360 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Admin Panel — Rimostage</title>
+  <title>Rimostage Admin</title>
   <link rel="stylesheet" href="/css/styles.css">
   <link rel="icon" type="image/png" href="/r.png">
+  <style>
+    .admin-env-badge {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(5, 150, 105, 0.12);
+      color: #059669;
+      border: 1px solid rgba(5, 150, 105, 0.3);
+    }
+    .admin-env-badge.staging {
+      background: rgba(217, 119, 6, 0.12);
+      color: #d97706;
+      border-color: rgba(217, 119, 6, 0.3);
+    }
+    .impersonation-banner {
+      display: none;
+      background: #d97706;
+      color: #ffffff;
+      padding: 0.55rem 1.25rem;
+      font-size: 0.84rem;
+      font-weight: 800;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      z-index: 60;
+    }
+    .admin-table-wrap {
+      overflow-x: auto;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    .data-table th {
+      text-align: left;
+      padding: 0.8rem 1rem;
+      background: var(--bg-input);
+      color: var(--text-secondary);
+      font-size: 0.74rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border-color);
+      white-space: nowrap;
+    }
+    .data-table td {
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--border-color);
+      color: var(--text-primary);
+      vertical-align: middle;
+    }
+    .data-table tr:last-child td {
+      border-bottom: none;
+    }
+    .bulk-action-bar {
+      position: fixed;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--navy-dark);
+      color: #ffffff;
+      padding: 0.75rem 1.25rem;
+      border-radius: 999px;
+      box-shadow: var(--shadow-lg);
+      display: none;
+      align-items: center;
+      gap: 0.75rem;
+      z-index: 70;
+      flex-wrap: wrap;
+    }
+    .admin-toast-container {
+      position: fixed;
+      top: 1.25rem;
+      right: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      z-index: 120;
+    }
+    .admin-toast {
+      background: var(--navy-dark);
+      color: #ffffff;
+      padding: 0.75rem 1.15rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      box-shadow: var(--shadow-md);
+      border-left: 4px solid var(--blue-primary);
+    }
+    .admin-toast.error { border-left-color: #dc2626; }
+    .admin-toast.success { border-left-color: #059669; }
+    .skeleton-line {
+      height: 16px;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+      background-size: 200% 100%;
+      animation: adminShimmer 1.3s infinite;
+    }
+    @keyframes adminShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    @media (max-width: 900px) {
+      .admin-two-col {
+        grid-template-columns: 1fr !important;
+      }
+    }
+  </style>
 </head>
 <body>
-  <div class="navbar-floating-wrapper">
-    <header class="navbar">
-      <a href="/index.html" class="brand" title="Rimostage">
-        <img src="/logo.png" alt="Rimostage">
-      </a>
-      <div class="nav-actions">
-        <a href="/host-dashboard.html" class="btn btn-secondary btn-sm">Dashboard</a>
-      </div>
-    </header>
+  <div id="admin-toast-container" class="admin-toast-container"></div>
+
+  <!-- Safe Impersonation Warning Banner -->
+  <div id="impersonation-banner" class="impersonation-banner">
+    <span id="impersonation-banner-text">Viewing as User</span>
+    <button id="btn-exit-impersonation" type="button" class="btn btn-secondary btn-sm" style="background: #fff; color: #92400e;">Exit View-As Mode</button>
   </div>
 
-  <main style="max-width: 1120px; margin: 6.5rem auto 4rem auto; padding: 0 1.25rem; width: 100%;">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
-      <div>
-        <h1 style="font-size: 1.65rem; font-weight: 900; color: var(--navy-dark); margin: 0;">Rimostage Admin Panel</h1>
-        <div style="font-size: 0.88rem; color: var(--text-secondary);">Monitor users, events, payments, payouts, reports, and link moderation.</div>
-      </div>
-      <div style="display: flex; gap: 0.5rem; align-items: center;">
-        <input type="password" id="admin-secret-input" class="form-control" placeholder="Admin Key (if required)" style="max-width: 220px;">
-        <button id="btn-load-admin" type="button" class="btn btn-primary btn-sm">Load Admin Data</button>
+  <!-- Admin Auth Gate Overlay (shown if not authenticated as admin/moderator) -->
+  <div id="admin-auth-gate" class="modal-overlay" style="z-index: 2100;">
+    <div class="modal-content" style="max-width: 440px; text-align: center;">
+      <img src="/logo.png" alt="Rimostage" style="height: 36px; margin-bottom: 1rem;">
+      <h2 style="font-size: 1.35rem; font-weight: 900; color: var(--navy-dark); margin-bottom: 0.4rem;">Rimostage Admin Access</h2>
+      <p id="admin-gate-msg" style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 1.15rem;">
+        Sign in with your Admin account or enter your Admin Secret Key.
+      </p>
+
+      <form id="form-admin-login" style="display: flex; flex-direction: column; gap: 0.65rem; text-align: left; margin-bottom: 1rem;">
+        <input type="email" id="admin-gate-email" class="form-control" placeholder="Admin email" required>
+        <input type="password" id="admin-gate-password" class="form-control" placeholder="Password" required>
+        <button type="submit" id="btn-admin-signin" class="btn btn-primary" style="width: 100%;">Sign In as Admin</button>
+      </form>
+
+      <div style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 0.75rem; font-weight: 700; text-transform: uppercase;">or unlock with secret key</div>
+
+      <form id="form-admin-key-unlock" style="display: flex; flex-direction: column; gap: 0.65rem;">
+        <input type="password" id="admin-gate-key-input" class="form-control" placeholder="Enter ADMIN_SECRET">
+        <button type="submit" class="btn btn-secondary" style="width: 100%;">Unlock with Secret Key</button>
+      </form>
+
+      <div style="margin-top: 1rem; font-size: 0.82rem;">
+        <a href="/login.html" style="color: var(--blue-primary); font-weight: 700;">Standard Login</a>
+        &bull;
+        <a href="/host-dashboard.html" style="color: var(--text-secondary);">Back to Dashboard</a>
       </div>
     </div>
+  </div>
 
-    <div id="admin-status-msg" class="card" style="display: none; margin-bottom: 1.25rem; font-weight: 700;"></div>
+  <div class="dashboard-app-wrapper" id="dashboard-wrapper">
+    <div class="dashboard-mobile-backdrop" id="dashboard-mobile-backdrop"></div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.75rem;">
-      <div class="card"><div style="font-size:0.78rem; color:var(--text-muted);">USERS</div><div id="adm-users-count" style="font-size:1.6rem; font-weight:900; color:var(--navy-dark);">0</div></div>
-      <div class="card"><div style="font-size:0.78rem; color:var(--text-muted);">EVENTS</div><div id="adm-events-count" style="font-size:1.6rem; font-weight:900; color:var(--navy-dark);">0</div></div>
-      <div class="card"><div style="font-size:0.78rem; color:var(--text-muted);">PAYMENTS</div><div id="adm-payments-count" style="font-size:1.6rem; font-weight:900; color:var(--navy-dark);">0</div></div>
-      <div class="card"><div style="font-size:0.78rem; color:var(--text-muted);">OPEN REPORTS</div><div id="adm-reports-count" style="font-size:1.6rem; font-weight:900; color:#dc2626;">0</div></div>
+    <!-- Sidebar Navigation -->
+    <aside class="dashboard-sidebar" id="dashboard-sidebar">
+      <div class="dashboard-sidebar-header">
+        <a href="/admin" class="dashboard-brand" title="Rimostage Admin" style="text-decoration: none;">
+          <img src="/logo.png" alt="Rimostage" class="brand-logo-full">
+          <img src="/r.png" alt="R" class="brand-logo-short">
+        </a>
+        <button class="sidebar-desktop-collapse-btn" id="sidebar-collapse-btn" title="Toggle Sidebar">
+          <svg class="icon-collapse-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+      </div>
+
+      <nav class="dashboard-sidebar-nav">
+        <div class="sidebar-section-title">Rimostage Admin</div>
+        <button class="sidebar-nav-button active" data-admin-view="overview" title="Overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg>
+          <span class="sidebar-item-label">Overview</span>
+        </button>
+        <button class="sidebar-nav-button" data-admin-view="users" title="Users &amp; Access">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span class="sidebar-item-label">Users &amp; Access</span>
+        </button>
+        <button class="sidebar-nav-button" data-admin-view="data" title="Core Data">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+          <span class="sidebar-item-label">Core Data</span>
+        </button>
+        <button class="sidebar-nav-button" data-admin-view="moderation" title="Feedback &amp; Complaints">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          <span class="sidebar-item-label">Feedback &amp; Complaints</span>
+        </button>
+        <button class="sidebar-nav-button" data-admin-view="audit" title="Audit Logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          <span class="sidebar-item-label">Audit Logs</span>
+        </button>
+        <button class="sidebar-nav-button" data-admin-view="settings" title="System &amp; Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span class="sidebar-item-label">System &amp; Settings</span>
+        </button>
+      </nav>
+
+      <div class="dashboard-sidebar-footer">
+        <div style="overflow: hidden;">
+          <div id="admin-actor-email" style="font-size: 0.82rem; font-weight: 700; color: var(--navy-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Admin</div>
+          <div id="admin-actor-role" style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">admin</div>
+        </div>
+        <button id="btn-admin-logout" class="sidebar-logout-btn" title="Lock / Exit Admin">
+          <span class="logout-text">Exit</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Admin Workspace -->
+    <main class="dashboard-main-area">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button class="topbar-hamburger-btn" id="sidebar-toggle-btn" title="Toggle Sidebar">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+          </button>
+          <div class="topbar-search-wrapper">
+            <svg class="topbar-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="admin-global-search" class="topbar-search-input" placeholder="Quick search users, events, payments, logs...">
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="admin-env-badge" class="admin-env-badge">Staging</span>
+          <a href="/host-dashboard.html" class="topbar-chip-btn hide-mobile-topbar" style="text-decoration: none;">Host Studio</a>
+        </div>
+      </header>
+
+      <div class="dashboard-view-content">
+        <!-- 1. OVERVIEW -->
+        <div id="admin-view-overview" class="dashboard-view-panel active">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
+            <div>
+              <h1 style="font-size: 1.55rem; font-weight: 900; color: var(--navy-dark); margin: 0;">Platform Overview</h1>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">Real-time platform metrics, infrastructure health, and critical alerts.</div>
+            </div>
+            <div class="filter-pills-bar" id="overview-range-pills" style="margin: 0;">
+              <button class="filter-pill" data-range="24h">24h</button>
+              <button class="filter-pill active" data-range="7d">7d</button>
+              <button class="filter-pill" data-range="30d">30d</button>
+              <button class="filter-pill" data-range="all">All</button>
+            </div>
+          </div>
+
+          <div class="stat-widget-grid" id="overview-kpi-grid">
+            <div class="stat-widget-card"><div><div class="stat-widget-label">Total Users</div><div id="kpi-total-users" class="stat-widget-number">0</div><div id="kpi-new-users" style="font-size:0.75rem;color:#059669;font-weight:700;">+0 in period</div></div></div>
+            <div class="stat-widget-card"><div><div class="stat-widget-label">Active Accounts</div><div id="kpi-active-users" class="stat-widget-number">0</div><div style="font-size:0.75rem;color:var(--text-muted);">Non-suspended</div></div></div>
+            <div class="stat-widget-card"><div><div class="stat-widget-label">Transactions</div><div id="kpi-tx-count" class="stat-widget-number">0</div><div id="kpi-tx-volume" style="font-size:0.75rem;color:var(--blue-primary);font-weight:700;">₦0</div></div></div>
+            <div class="stat-widget-card"><div><div class="stat-widget-label">Pending Queue</div><div id="kpi-pending-items" class="stat-widget-number" style="color: #d97706;">0</div><div style="font-size:0.75rem;color:var(--text-muted);">Open reports</div></div></div>
+          </div>
+
+          <div class="admin-two-col" style="display: grid; grid-template-columns: 1fr 1.35fr; gap: 1.5rem; margin-top: 1.5rem;">
+            <div class="card">
+              <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.85rem;">System Health</h3>
+              <div id="overview-health-list" style="display: flex; flex-direction: column; gap: 0.6rem;"></div>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.85rem;">Live Software Activity Feed</h3>
+              <div id="overview-alerts-list" style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 360px; overflow-y: auto;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. USERS & ACCESS -->
+        <div id="admin-view-users" class="dashboard-view-panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+            <div>
+              <h2 style="font-size: 1.45rem; font-weight: 900; color: var(--navy-dark); margin: 0;">Users &amp; Access</h2>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">Search accounts, inspect activity, manage roles, suspend, or view-as-user.</div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 1rem; display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center;">
+            <input type="text" id="users-search-input" class="form-control" placeholder="Search name, email, or user ID..." style="flex: 1; min-width: 220px;">
+            <select id="users-status-filter" class="form-control" style="max-width: 150px;">
+              <option value="all">All Statuses</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
+            </select>
+            <select id="users-role-filter" class="form-control" style="max-width: 150px;">
+              <option value="all">All Roles</option>
+              <option value="student">Student</option>
+              <option value="host">Host</option>
+              <option value="moderator">Moderator</option>
+              <option value="admin">Admin</option>
+            </select>
+            <select id="users-sort-select" class="form-control" style="max-width: 140px;">
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="name">Name A-Z</option>
+            </select>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body"></tbody>
+            </table>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; font-size: 0.84rem;">
+            <span id="users-pagination-info" style="color: var(--text-secondary);">Page 1 of 1</span>
+            <div style="display: flex; gap: 0.45rem;">
+              <button id="btn-users-prev" type="button" class="btn btn-secondary btn-sm">Previous</button>
+              <button id="btn-users-next" type="button" class="btn btn-secondary btn-sm">Next</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. CORE DATA MANAGEMENT (Phase 2) -->
+        <div id="admin-view-data" class="dashboard-view-panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+            <div>
+              <h2 style="font-size: 1.45rem; font-weight: 900; color: var(--navy-dark); margin: 0;">Core Data &amp; Operations</h2>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">Inspect, edit, archive, and export primary Rimostage records.</div>
+            </div>
+            <button id="btn-data-export-csv" type="button" class="btn btn-secondary btn-sm">Export CSV</button>
+          </div>
+
+          <div class="filter-pills-bar" id="data-entity-tabs" style="margin-bottom: 1rem;">
+            <button class="filter-pill active" data-entity="events">Events</button>
+            <button class="filter-pill" data-entity="courses">Courses</button>
+            <button class="filter-pill" data-entity="cohorts">Cohorts</button>
+            <button class="filter-pill" data-entity="payments">Payments</button>
+            <button class="filter-pill" data-entity="share_links">Share Links</button>
+          </div>
+
+          <div class="card" style="margin-bottom: 1rem; display: flex; flex-wrap: wrap; gap: 0.65rem;">
+            <input type="text" id="data-search-input" class="form-control" placeholder="Filter records..." style="flex: 1; min-width: 220px;">
+            <select id="data-status-filter" class="form-control" style="max-width: 160px;">
+              <option value="all">All Records</option>
+              <option value="active">Active Only</option>
+              <option value="archived">Archived Only</option>
+            </select>
+          </div>
+
+          <div class="admin-table-wrap">
+            <table class="data-table">
+              <thead id="data-table-head"></thead>
+              <tbody id="data-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4. FEEDBACK & COMPLAINTS (Phase 2) -->
+        <div id="admin-view-moderation" class="dashboard-view-panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+            <div>
+              <h2 style="font-size: 1.45rem; font-weight: 900; color: var(--navy-dark); margin: 0;">Feedback &amp; Complaints</h2>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">View user feedback, post-session ratings, and reported complaints across Rimostage.</div>
+            </div>
+            <div class="filter-pills-bar" id="moderation-status-pills" style="margin: 0;">
+              <button class="filter-pill active" data-mod-status="open">Open</button>
+              <button class="filter-pill" data-mod-status="resolved">Resolved</button>
+              <button class="filter-pill" data-mod-status="dismissed">Dismissed</button>
+              <button class="filter-pill" data-mod-status="all">All</button>
+            </div>
+          </div>
+
+          <div class="admin-two-col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 1.5rem;">
+            <div class="card">
+              <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">User Feedback (In-App)</h3>
+              <div id="admin-beta-feedback-list" style="max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem;"></div>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">Live Session Feedback</h3>
+              <div id="admin-event-feedback-list" style="max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem;"></div>
+            </div>
+          </div>
+
+          <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.65rem;">Complaints &amp; Abuse Reports</h3>
+          <div class="admin-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Target</th>
+                  <th>Reason</th>
+                  <th>Status</th>
+                  <th>Submitted</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="moderation-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 5. AUDIT LOGS (Phase 2) -->
+        <div id="admin-view-audit" class="dashboard-view-panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+            <div>
+              <h2 style="font-size: 1.45rem; font-weight: 900; color: var(--navy-dark); margin: 0;">Audit Logs</h2>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">Read-only immutable trail of all administrative mutations.</div>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom: 1rem; display: flex; flex-wrap: wrap; gap: 0.65rem;">
+            <input type="text" id="audit-search-input" class="form-control" placeholder="Search actor, action, or target ID..." style="flex: 1; min-width: 220px;">
+          </div>
+          <div class="admin-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Admin Actor</th>
+                  <th>Action Type</th>
+                  <th>Target</th>
+                  <th>Metadata</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 6. SYSTEM & SETTINGS (Phase 2) -->
+        <div id="admin-view-settings" class="dashboard-view-panel">
+          <div style="margin-bottom: 1.25rem;">
+            <h2 style="font-size: 1.45rem; font-weight: 900; color: var(--navy-dark); margin: 0;">System &amp; Settings</h2>
+            <div style="font-size: 0.85rem; color: var(--text-secondary);">Manage feature flags, platform fees, operational limits, and maintenance mode.</div>
+          </div>
+
+          <form id="form-admin-settings" class="admin-two-col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+            <div class="card">
+              <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.85rem;">Feature Flags</h3>
+              <div id="settings-flags-list" style="display: flex; flex-direction: column; gap: 0.7rem;"></div>
+            </div>
+
+            <div class="card" style="display: flex; flex-direction: column; gap: 0.85rem;">
+              <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Operational Parameters</h3>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="set-fee-pct">Platform Fee (%)</label>
+                <input type="number" id="set-fee-pct" class="form-control" min="0" max="50" step="0.5">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="set-max-upload">Max Image Upload (MB)</label>
+                <input type="number" id="set-max-upload" class="form-control" min="1" max="100">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="set-max-attendees">Default Max Event Attendees</label>
+                <input type="number" id="set-max-attendees" class="form-control" min="1" max="10000">
+              </div>
+              <label style="display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 0.88rem;">
+                <span>Maintenance Mode Banner</span>
+                <input type="checkbox" id="set-maint-mode">
+              </label>
+              <input type="text" id="set-maint-banner" class="form-control" placeholder="Maintenance notice message...">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem;">
+                <span id="settings-unsaved-badge" style="display: none; font-size: 0.78rem; color: #d97706; font-weight: 800;">Unsaved changes</span>
+                <button type="submit" id="btn-save-admin-settings" class="btn btn-primary btn-sm">Save Settings</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Floating Bulk Action Bar -->
+  <div id="bulk-action-bar" class="bulk-action-bar">
+    <span id="bulk-selected-count" style="font-weight: 800; font-size: 0.85rem;">0 selected</span>
+    <button type="button" id="btn-bulk-archive" class="btn btn-danger btn-sm">Archive Selected</button>
+    <button type="button" id="btn-bulk-restore" class="btn btn-secondary btn-sm">Restore Selected</button>
+    <button type="button" id="btn-bulk-export" class="btn btn-primary btn-sm">Export Selected</button>
+  </div>
+
+  <!-- User Detail Modal -->
+  <div id="modal-user-detail" class="modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 580px; max-height: 90vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 id="ud-title" style="font-size: 1.2rem; font-weight: 800; color: var(--navy-dark); margin: 0;">User Details</h3>
+        <button type="button" id="btn-close-user-detail" style="background: none; border: none; font-size: 1.4rem; cursor: pointer;">&times;</button>
+      </div>
+      <div id="ud-body"></div>
     </div>
+  </div>
 
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 1.5rem;">
-      <div class="card">
-        <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">Users &amp; Hosts</h3>
-        <div id="adm-users-list" style="max-height: 300px; overflow-y: auto;"></div>
+  <!-- Typed-Confirmation Destructive Action Modal -->
+  <div id="modal-admin-confirm" class="modal-overlay" style="display: none; z-index: 110;">
+    <div class="modal-content" style="max-width: 440px;">
+      <h3 id="confirm-modal-title" style="font-size: 1.15rem; font-weight: 900; color: #dc2626; margin-bottom: 0.4rem;">Confirm Action</h3>
+      <p id="confirm-modal-desc" style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 1rem;"></p>
+      <div id="confirm-typed-wrap" style="display: none; margin-bottom: 1rem;">
+        <label class="form-label" style="font-size: 0.78rem;">Type <strong>CONFIRM</strong> to proceed</label>
+        <input type="text" id="confirm-typed-input" class="form-control" placeholder="CONFIRM">
       </div>
-      <div class="card">
-        <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">Abuse &amp; Content Reports</h3>
-        <div id="adm-reports-list" style="max-height: 300px; overflow-y: auto;"></div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.6rem;">
+        <button type="button" id="btn-confirm-cancel" class="btn btn-secondary btn-sm">Cancel</button>
+        <button type="button" id="btn-confirm-proceed" class="btn btn-danger btn-sm">Proceed</button>
       </div>
     </div>
+  </div>
 
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
-      <div class="card">
-        <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">Share Links Moderation</h3>
-        <div id="adm-links-list" style="max-height: 280px; overflow-y: auto;"></div>
-      </div>
-      <div class="card">
-        <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">Recent Payments &amp; Payouts</h3>
-        <div id="adm-payments-list" style="max-height: 280px; overflow-y: auto;"></div>
-      </div>
-    </div>
-  </main>
+  <script type="module">
+    import { getSupabase, getApiBaseUrl, parseJsonResponse } from '/js/supabase.js';
 
-  <script type="module" src="/js/admin.js"></script>
+    let adminActor = null;
+    let currentOverviewRange = '7d';
+    let usersPage = 1;
+    let currentDataEntity = 'events';
+    let currentDataRows = [];
+    let selectedDataIds = new Set();
+    let currentModerationStatus = 'open';
+    let settingsDirty = false;
+    let currentSettings = null;
+
+    function getAdminKey() {
+      return sessionStorage.getItem('rimostage_admin_key') || '';
+    }
+
+    function setAdminKey(key) {
+      if (key) sessionStorage.setItem('rimostage_admin_key', key.trim());
+      else sessionStorage.removeItem('rimostage_admin_key');
+    }
+
+    async function adminFetch(endpoint, options = {}) {
+      const sb = await getSupabase().catch(() => null);
+      let token = '';
+      if (sb) {
+        const { data } = await sb.auth.getSession().catch(() => ({ data: null }));
+        token = data?.session?.access_token || '';
+      }
+
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const adminKey = getAdminKey();
+      if (adminKey) headers['x-admin-key'] = adminKey;
+
+      const base = getApiBaseUrl();
+      const url = endpoint.startsWith('http') ? endpoint : `${base}${endpoint}`;
+      const res = await fetch(url, { ...options, headers });
+      const data = await parseJsonResponse(res);
+      if (!res.ok) {
+        const err = new Error(data?.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function downloadCsv(filename, rows) {
+      if (!rows || rows.length === 0) {
+        showToast('No records to export.', 'info');
+        return;
+      }
+      const headers = Object.keys(rows[0]);
+      const csvLines = [
+        headers.join(','),
+        ...rows.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(','))
+      ];
+      const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtNgn(kobo) {
+      return `₦${((parseInt(kobo, 10) || 0) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('admin-toast-container');
+      if (!container) return;
+      const el = document.createElement('div');
+      el.className = `admin-toast ${type}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 3600);
+    }
+
+    function confirmDestructive({ title, description, requireTyped = false }) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('modal-admin-confirm');
+        const titleEl = document.getElementById('confirm-modal-title');
+        const descEl = document.getElementById('confirm-modal-desc');
+        const typedWrap = document.getElementById('confirm-typed-wrap');
+        const typedInput = document.getElementById('confirm-typed-input');
+        const cancelBtn = document.getElementById('btn-confirm-cancel');
+        const proceedBtn = document.getElementById('btn-confirm-proceed');
+
+        titleEl.textContent = title || 'Confirm Action';
+        descEl.textContent = description || 'Are you sure you want to proceed?';
+        typedInput.value = '';
+        typedWrap.style.display = requireTyped ? 'block' : 'none';
+        modal.classList.add('active');
+
+        const cleanup = (result) => {
+          modal.classList.remove('active');
+          cancelBtn.onclick = null;
+          proceedBtn.onclick = null;
+          resolve(result);
+        };
+
+        cancelBtn.onclick = () => cleanup(false);
+        proceedBtn.onclick = () => {
+          if (requireTyped && typedInput.value.trim() !== 'CONFIRM') {
+            showToast('Type CONFIRM exactly to proceed.', 'error');
+            return;
+          }
+          cleanup(true);
+        };
+      });
+    }
+
+    function switchAdminView(viewName) {
+      if (settingsDirty && !confirm('You have unsaved system settings changes. Discard them?')) {
+        return;
+      }
+      settingsDirty = false;
+      const badge = document.getElementById('settings-unsaved-badge');
+      if (badge) badge.style.display = 'none';
+
+      document.querySelectorAll('.sidebar-nav-button').forEach(b => {
+        b.classList.toggle('active', b.dataset.adminView === viewName);
+      });
+      document.querySelectorAll('.dashboard-view-panel').forEach(p => {
+        p.classList.toggle('active', p.id === `admin-view-${viewName}`);
+      });
+
+      if (viewName === 'overview') loadOverview();
+      if (viewName === 'users') loadUsers();
+      if (viewName === 'data') loadCoreData();
+      if (viewName === 'moderation') loadModeration();
+      if (viewName === 'audit') loadAuditLogs();
+      if (viewName === 'settings') loadSettings();
+    }
+
+    function setupShellNavigation() {
+      const wrapper = document.getElementById('dashboard-wrapper');
+      const sidebar = document.getElementById('dashboard-sidebar');
+      const backdrop = document.getElementById('dashboard-mobile-backdrop');
+
+      document.getElementById('sidebar-collapse-btn')?.addEventListener('click', () => {
+        wrapper?.classList.toggle('sidebar-minimized');
+      });
+      document.getElementById('sidebar-toggle-btn')?.addEventListener('click', () => {
+        sidebar?.classList.toggle('mobile-open');
+        backdrop?.classList.toggle('active');
+      });
+      backdrop?.addEventListener('click', () => {
+        sidebar?.classList.remove('mobile-open');
+        backdrop?.classList.remove('active');
+      });
+
+      document.querySelectorAll('[data-admin-view]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          sidebar?.classList.remove('mobile-open');
+          backdrop?.classList.remove('active');
+          switchAdminView(btn.dataset.adminView);
+        });
+      });
+
+      document.getElementById('btn-admin-logout')?.addEventListener('click', () => {
+        setAdminKey('');
+        window.location.href = '/host-dashboard.html';
+      });
+
+      const globalSearch = document.getElementById('admin-global-search');
+      globalSearch?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const q = globalSearch.value.trim();
+          const usersSearch = document.getElementById('users-search-input');
+          if (usersSearch) usersSearch.value = q;
+          usersPage = 1;
+          switchAdminView('users');
+        }
+      });
+    }
+
+    function updateImpersonationBanner() {
+      const raw = sessionStorage.getItem('rimostage_impersonating');
+      const banner = document.getElementById('impersonation-banner');
+      const text = document.getElementById('impersonation-banner-text');
+      if (!banner) return;
+      if (raw) {
+        const target = JSON.parse(raw);
+        banner.style.display = 'flex';
+        text.textContent = `VIEW-AS MODE ACTIVE: Viewing as ${target.full_name || target.email} (${target.role})`;
+      } else {
+        banner.style.display = 'none';
+      }
+    }
+
+    // --- 1. OVERVIEW & LIVE SOFTWARE ACTIVITY ---
+    async function loadOverview() {
+      try {
+        const data = await adminFetch(`/api/admin/overview?range=${encodeURIComponent(currentOverviewRange)}`);
+        document.getElementById('kpi-total-users').textContent = data.kpis.totalUsers;
+        document.getElementById('kpi-new-users').textContent = `+${data.kpis.newUsersInRange} in ${currentOverviewRange}`;
+        document.getElementById('kpi-active-users').textContent = data.kpis.activeUsers;
+        document.getElementById('kpi-tx-count').textContent = data.kpis.transactionsCount;
+        document.getElementById('kpi-tx-volume').textContent = fmtNgn(data.kpis.transactionsVolumeKobo);
+        document.getElementById('kpi-pending-items').textContent = data.kpis.pendingItemsCount;
+
+        const healthEl = document.getElementById('overview-health-list');
+        const healthItems = [
+          { label: 'Supabase Database', val: data.health.database },
+          { label: 'Express API Server', val: data.health.api },
+          { label: 'LiveKit WebRTC', val: data.health.livekit },
+          { label: 'Paystack Gateway', val: data.health.paystack },
+          { label: 'Email Delivery (Resend/Brevo)', val: data.health.email },
+          { label: 'Recent Runtime Errors', val: String(data.health.recentErrorCount) }
+        ];
+        healthEl.innerHTML = healthItems.map(h => {
+          const ok = ['healthy', 'configured', '0'].includes(h.val);
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:0.5rem 0.75rem; background:var(--bg-input); border-radius:10px; font-size:0.84rem;">
+              <strong style="color:var(--navy-dark);">${escapeHtml(h.label)}</strong>
+              <span style="font-size:0.74rem; font-weight:800; padding:0.15rem 0.55rem; border-radius:999px; background:${ok ? 'rgba(5,150,105,0.12)' : 'rgba(217,119,6,0.14)'}; color:${ok ? '#059669' : '#d97706'};">
+                ${escapeHtml(h.val)}
+              </span>
+            </div>
+          `;
+        }).join('');
+
+        const alertsEl = document.getElementById('overview-alerts-list');
+        try {
+          const actData = await adminFetch('/api/admin/activity');
+          const items = actData.activities || [];
+          alertsEl.innerHTML = items.length === 0
+            ? '<div style="color:var(--text-muted); font-size:0.85rem;">No software activity recorded yet.</div>'
+            : items.map(a => `
+              <div style="padding:0.65rem 0.85rem; border:1px solid var(--border-color); border-radius:10px; font-size:0.82rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.2rem;">
+                  <span class="badge-role badge-student" style="font-size:0.68rem;">${escapeHtml(a.type)}</span>
+                  <span style="color:var(--text-muted); font-size:0.74rem;">${new Date(a.created_at).toLocaleString()}</span>
+                </div>
+                <div style="font-weight:800; color:var(--navy-dark);">${escapeHtml(a.title)}</div>
+                ${a.detail ? `<div style="color:var(--text-secondary); font-size:0.78rem;">${escapeHtml(a.detail)}</div>` : ''}
+              </div>
+            `).join('');
+        } catch {
+          alertsEl.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem;">Activity feed unavailable.</div>';
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // --- 2. USERS & ACCESS ---
+    async function loadUsers() {
+      const tbody = document.getElementById('users-table-body');
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="5"><div class="skeleton-line"></div></td></tr>';
+
+      try {
+        const q = document.getElementById('users-search-input')?.value.trim() || '';
+        const status = document.getElementById('users-status-filter')?.value || 'all';
+        const role = document.getElementById('users-role-filter')?.value || 'all';
+        const sort = document.getElementById('users-sort-select')?.value || 'newest';
+
+        const data = await adminFetch(`/api/admin/users?q=${encodeURIComponent(q)}&status=${status}&role=${role}&sort=${sort}&page=${usersPage}&limit=15`);
+        document.getElementById('users-pagination-info').textContent = `Page ${data.page} of ${data.totalPages} (${data.total} users)`;
+        document.getElementById('btn-users-prev').disabled = data.page <= 1;
+        document.getElementById('btn-users-next').disabled = data.page >= data.totalPages;
+
+        if (!data.users || data.users.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">No matching users found.</td></tr>';
+          return;
+        }
+
+        const isFullAdmin = adminActor?.role === 'admin';
+        tbody.innerHTML = data.users.map(u => `
+          <tr>
+            <td>
+              <div style="font-weight:800; color:var(--navy-dark);">${escapeHtml(u.full_name || 'Unnamed')}</div>
+              <div style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(u.email || u.id)}</div>
+            </td>
+            <td><span class="badge-role badge-${u.role === 'host' || u.role === 'admin' ? 'host' : 'student'}">${escapeHtml(u.role)}</span></td>
+            <td>
+              <span style="font-size:0.75rem; font-weight:800; color:${u.is_suspended ? '#dc2626' : '#059669'};">
+                ${u.is_suspended ? 'Suspended' : 'Active'}
+              </span>
+            </td>
+            <td style="font-size:0.78rem; color:var(--text-secondary);">${u.created_at ? new Date(u.created_at).toLocaleDateString() : '-'}</td>
+            <td style="text-align:right; white-space:nowrap;">
+              <button type="button" class="btn btn-secondary btn-sm btn-user-detail" data-id="${escapeHtml(u.id)}">Inspect</button>
+              <button type="button" class="btn ${u.is_suspended ? 'btn-primary' : 'btn-danger'} btn-sm btn-user-suspend" data-id="${escapeHtml(u.id)}" data-name="${escapeHtml(u.full_name || u.email)}" data-suspend="${!u.is_suspended}">
+                ${u.is_suspended ? 'Reactivate' : 'Suspend'}
+              </button>
+              ${isFullAdmin ? `<button type="button" class="btn btn-secondary btn-sm btn-user-impersonate" data-id="${escapeHtml(u.id)}">View As</button>` : ''}
+            </td>
+          </tr>
+        `).join('');
+
+        tbody.querySelectorAll('.btn-user-detail').forEach(b => b.addEventListener('click', () => openUserDetail(b.dataset.id)));
+        tbody.querySelectorAll('.btn-user-suspend').forEach(b => b.addEventListener('click', async () => {
+          try {
+            const suspend = b.dataset.suspend === 'true';
+            const ok = await confirmDestructive({
+              title: suspend ? 'Suspend User Account' : 'Reactivate User Account',
+              description: `You are about to ${suspend ? 'suspend' : 'reactivate'} ${b.dataset.name}.`,
+              requireTyped: suspend
+            });
+            if (!ok) return;
+            await adminFetch(`/api/admin/users/${encodeURIComponent(b.dataset.id)}/suspend`, {
+              method: 'POST',
+              body: JSON.stringify({ suspended: suspend })
+            });
+            showToast(suspend ? 'User suspended.' : 'User reactivated.', 'success');
+            loadUsers();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }));
+
+        tbody.querySelectorAll('.btn-user-impersonate').forEach(b => b.addEventListener('click', async () => {
+          try {
+            const res = await adminFetch(`/api/admin/users/${encodeURIComponent(b.dataset.id)}/impersonate`, { method: 'POST' });
+            sessionStorage.setItem('rimostage_impersonating', JSON.stringify(res.impersonating));
+            updateImpersonationBanner();
+            showToast(`Viewing as ${res.impersonating.email}`, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }));
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function openUserDetail(userId) {
+      const modal = document.getElementById('modal-user-detail');
+      const body = document.getElementById('ud-body');
+      modal.classList.add('active');
+      body.innerHTML = '<div class="skeleton-line"></div>';
+
+      try {
+        const data = await adminFetch(`/api/admin/users/${encodeURIComponent(userId)}`);
+        const u = data.user;
+        const isFullAdmin = adminActor?.role === 'admin';
+        document.getElementById('ud-title').textContent = u.full_name || u.email || 'User Details';
+
+        body.innerHTML = `
+          <div style="background:var(--bg-input); border-radius:12px; padding:1rem; margin-bottom:1rem; font-size:0.85rem;">
+            <div><strong>ID:</strong> <span style="font-family:var(--font-mono);">${escapeHtml(u.id)}</span></div>
+            <div><strong>Email:</strong> ${escapeHtml(u.email)}</div>
+            <div><strong>Joined:</strong> ${new Date(u.created_at).toLocaleString()}</div>
+          </div>
+          ${isFullAdmin ? `
+            <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem;">
+              <select id="ud-role-select" class="form-control" style="max-width:160px;">
+                <option value="student" ${u.role === 'student' ? 'selected' : ''}>student</option>
+                <option value="host" ${u.role === 'host' ? 'selected' : ''}>host</option>
+                <option value="moderator" ${u.role === 'moderator' ? 'selected' : ''}>moderator</option>
+                <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>admin</option>
+              </select>
+              <button type="button" id="btn-ud-save-role" class="btn btn-primary btn-sm">Update Role</button>
+              <button type="button" id="btn-ud-reset-pwd" class="btn btn-secondary btn-sm">Send Password Reset</button>
+            </div>
+          ` : ''}
+          <div style="font-weight:800; font-size:0.88rem; margin-bottom:0.4rem;">Recent Payments (${data.payments.length})</div>
+          <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.85rem;">
+            ${data.payments.map(p => `${escapeHtml(p.reference)} • ${fmtNgn(p.amount_kobo)} • ${escapeHtml(p.status)}`).join('<br>') || 'None'}
+          </div>
+          <div style="font-weight:800; font-size:0.88rem; margin-bottom:0.4rem;">Hosted Events (${data.events.length})</div>
+          <div style="font-size:0.8rem; color:var(--text-secondary);">
+            ${data.events.map(e => `${escapeHtml(e.title)} (${escapeHtml(e.event_type)})`).join('<br>') || 'None'}
+          </div>
+        `;
+
+        document.getElementById('btn-ud-save-role')?.addEventListener('click', async () => {
+          try {
+            const newRole = document.getElementById('ud-role-select').value;
+            const ok = await confirmDestructive({
+              title: 'Change User Role',
+              description: `Change ${u.email}'s role to "${newRole}"?`,
+              requireTyped: newRole === 'admin'
+            });
+            if (!ok) return;
+            await adminFetch(`/api/admin/users/${encodeURIComponent(u.id)}/role`, {
+              method: 'POST',
+              body: JSON.stringify({ role: newRole })
+            });
+            showToast('Role updated.', 'success');
+            loadUsers();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+
+        document.getElementById('btn-ud-reset-pwd')?.addEventListener('click', async () => {
+          try {
+            await adminFetch(`/api/admin/users/${encodeURIComponent(u.id)}/reset-password`, { method: 'POST' });
+            showToast(`Password reset sent to ${u.email}`, 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      } catch (err) {
+        body.innerHTML = `<div style="color:#dc2626;">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    // --- 3. CORE DATA MANAGEMENT ---
+    async function loadCoreData() {
+      const thead = document.getElementById('data-table-head');
+      const tbody = document.getElementById('data-table-body');
+      if (!tbody) return;
+      selectedDataIds.clear();
+      updateBulkBar();
+      tbody.innerHTML = '<tr><td colspan="6"><div class="skeleton-line"></div></td></tr>';
+
+      try {
+        const q = document.getElementById('data-search-input')?.value.trim() || '';
+        const status = document.getElementById('data-status-filter')?.value || 'all';
+        const data = await adminFetch(`/api/admin/data/${encodeURIComponent(currentDataEntity)}?q=${encodeURIComponent(q)}&status=${status}`);
+        currentDataRows = data.rows || [];
+
+        thead.innerHTML = `
+          <tr>
+            <th style="width:36px;"><input type="checkbox" id="data-select-all"></th>
+            <th>Title / Reference</th>
+            <th>Type</th>
+            <th>Status</th>
+            <th>Created</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        `;
+
+        if (currentDataRows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:2rem;">No records found.</td></tr>';
+          return;
+        }
+
+        const isFullAdmin = adminActor?.role === 'admin';
+        tbody.innerHTML = currentDataRows.map(r => {
+          const label = r.title || r.reference || r.slug || r.id;
+          const type = r.event_type || r.item_type || r.target_type || currentDataEntity;
+          const archived = Boolean(r.is_archived || r.active === false);
+          return `
+            <tr>
+              <td><input type="checkbox" class="data-row-check" data-id="${escapeHtml(r.id)}"></td>
+              <td><strong>${escapeHtml(label)}</strong><br><span style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(r.id)}</span></td>
+              <td>${escapeHtml(type)}</td>
+              <td><span style="font-weight:800; font-size:0.75rem; color:${archived ? '#dc2626' : '#059669'};">${archived ? 'Archived / Disabled' : (r.status || 'Active')}</span></td>
+              <td style="font-size:0.78rem; color:var(--text-secondary);">${r.created_at ? new Date(r.created_at).toLocaleDateString() : '-'}</td>
+              <td style="text-align:right;">
+                ${isFullAdmin && currentDataEntity !== 'payments' ? `
+                  <button type="button" class="btn btn-secondary btn-sm btn-archive-row" data-id="${escapeHtml(r.id)}" data-arch="${!archived}">
+                    ${archived ? 'Restore' : 'Archive'}
+                  </button>
+                ` : '-'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        document.getElementById('data-select-all')?.addEventListener('change', (e) => {
+          tbody.querySelectorAll('.data-row-check').forEach(cb => {
+            cb.checked = e.target.checked;
+            if (cb.checked) selectedDataIds.add(cb.dataset.id);
+            else selectedDataIds.delete(cb.dataset.id);
+          });
+          updateBulkBar();
+        });
+
+        tbody.querySelectorAll('.data-row-check').forEach(cb => {
+          cb.addEventListener('change', () => {
+            if (cb.checked) selectedDataIds.add(cb.dataset.id);
+            else selectedDataIds.delete(cb.dataset.id);
+            updateBulkBar();
+          });
+        });
+
+        tbody.querySelectorAll('.btn-archive-row').forEach(b => {
+          b.addEventListener('click', async () => {
+            try {
+              const arch = b.dataset.arch === 'true';
+              const payload = currentDataEntity === 'share_links' ? { active: !arch } : { is_archived: arch };
+              await adminFetch(`/api/admin/data/${encodeURIComponent(currentDataEntity)}/${encodeURIComponent(b.dataset.id)}`, {
+                method: 'PATCH',
+                body: JSON.stringify(payload)
+              });
+              showToast(arch ? 'Record archived.' : 'Record restored.', 'success');
+              loadCoreData();
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          });
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:#dc2626;">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function updateBulkBar() {
+      const bar = document.getElementById('bulk-action-bar');
+      const countEl = document.getElementById('bulk-selected-count');
+      if (!bar) return;
+      if (selectedDataIds.size > 0) {
+        bar.style.display = 'flex';
+        countEl.textContent = `${selectedDataIds.size} selected`;
+      } else {
+        bar.style.display = 'none';
+      }
+    }
+
+    // --- 4. FEEDBACK & COMPLAINTS ---
+    async function loadModeration() {
+      const tbody = document.getElementById('moderation-table-body');
+      const betaEl = document.getElementById('admin-beta-feedback-list');
+      const evFbEl = document.getElementById('admin-event-feedback-list');
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="5"><div class="skeleton-line"></div></td></tr>';
+
+      try {
+        const [data, fbData] = await Promise.all([
+          adminFetch(`/api/admin/moderation?status=${encodeURIComponent(currentModerationStatus)}`),
+          adminFetch('/api/admin/feedback').catch(() => ({ betaFeedback: [], eventFeedback: [] }))
+        ]);
+
+        if (betaEl) {
+          const bf = fbData.betaFeedback || [];
+          betaEl.innerHTML = bf.length === 0
+            ? '<div style="color:var(--text-muted); font-size:0.84rem;">No in-app feedback submitted yet.</div>'
+            : bf.map(f => `
+              <div style="padding:0.65rem 0.85rem; border:1px solid var(--border-color); border-radius:10px; font-size:0.82rem;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;">
+                  <strong style="color:var(--navy-dark);">${escapeHtml(f.category || 'Feedback')} (${f.rating || 5}/5)</strong>
+                  <span style="color:var(--text-muted); font-size:0.74rem;">${new Date(f.created_at).toLocaleString()}</span>
+                </div>
+                <div style="color:var(--text-primary);">${escapeHtml(f.message)}</div>
+                <div style="color:var(--text-muted); font-size:0.74rem; margin-top:0.2rem;">${escapeHtml(f.user_email || 'Anonymous')}</div>
+              </div>
+            `).join('');
+        }
+
+        if (evFbEl) {
+          const ef = fbData.eventFeedback || [];
+          evFbEl.innerHTML = ef.length === 0
+            ? '<div style="color:var(--text-muted); font-size:0.84rem;">No live session feedback yet.</div>'
+            : ef.map(f => `
+              <div style="padding:0.65rem 0.85rem; border:1px solid var(--border-color); border-radius:10px; font-size:0.82rem;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;">
+                  <strong style="color:var(--navy-dark);">${escapeHtml(f.respondent_name || 'Attendee')} (${f.rating || 5}/5)</strong>
+                  <span style="color:var(--text-muted); font-size:0.74rem;">${new Date(f.created_at).toLocaleString()}</span>
+                </div>
+                <div style="color:var(--text-primary);">${escapeHtml(f.comment || 'No comment')}</div>
+              </div>
+            `).join('');
+        }
+
+        if (!data.reports || data.reports.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">Complaints &amp; reports queue is clear.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.reports.map(r => `
+          <tr>
+            <td><strong>${escapeHtml(r.target_type)}</strong><br><span style="font-size:0.74rem; color:var(--text-muted);">${escapeHtml(r.target_id)}</span></td>
+            <td>${escapeHtml(r.reason)}</td>
+            <td><span style="font-weight:800; font-size:0.76rem; color:${r.status === 'open' ? '#d97706' : '#059669'};">${escapeHtml(r.status)}</span></td>
+            <td style="font-size:0.78rem; color:var(--text-secondary);">${new Date(r.created_at).toLocaleString()}</td>
+            <td style="text-align:right; white-space:nowrap;">
+              ${r.status === 'open' ? `
+                <button type="button" class="btn btn-primary btn-sm btn-mod-resolve" data-id="${escapeHtml(r.id)}" data-status="resolved">Resolve</button>
+                <button type="button" class="btn btn-secondary btn-sm btn-mod-resolve" data-id="${escapeHtml(r.id)}" data-status="dismissed">Dismiss</button>
+              ` : `<span style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(r.resolved_by || '')}</span>`}
+            </td>
+          </tr>
+        `).join('');
+
+        tbody.querySelectorAll('.btn-mod-resolve').forEach(b => {
+          b.addEventListener('click', async () => {
+            try {
+              const note = prompt('Optional resolution note:', '') || '';
+              await adminFetch(`/api/admin/moderation/${encodeURIComponent(b.dataset.id)}/action`, {
+                method: 'POST',
+                body: JSON.stringify({ status: b.dataset.status, note })
+              });
+              showToast(`Report marked ${b.dataset.status}.`, 'success');
+              loadModeration();
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          });
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    // --- 5. AUDIT LOGS ---
+    async function loadAuditLogs() {
+      const tbody = document.getElementById('audit-table-body');
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="5"><div class="skeleton-line"></div></td></tr>';
+      try {
+        const q = document.getElementById('audit-search-input')?.value.trim() || '';
+        const data = await adminFetch(`/api/admin/audit-logs?q=${encodeURIComponent(q)}`);
+        if (!data.logs || data.logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">No audit logs recorded yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.logs.map(l => `
+          <tr>
+            <td style="font-size:0.78rem; white-space:nowrap;">${new Date(l.created_at).toLocaleString()}</td>
+            <td>${escapeHtml(l.admin_actor_email || l.admin_id)}</td>
+            <td><strong>${escapeHtml(l.action)}</strong></td>
+            <td style="font-size:0.78rem;">${escapeHtml(l.target_type || '-')} : ${escapeHtml(l.target_id || '-')}</td>
+            <td style="font-size:0.74rem; font-family:var(--font-mono); color:var(--text-secondary); max-width:260px; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(JSON.stringify(l.details || {}))}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    // --- 6. SYSTEM & SETTINGS ---
+    async function loadSettings() {
+      try {
+        const data = await adminFetch('/api/admin/settings');
+        currentSettings = data.settings;
+        const flags = currentSettings.feature_flags || {};
+        const flagsList = document.getElementById('settings-flags-list');
+        const flagLabels = {
+          guest_join: 'Guest Join (Free Events)',
+          ticketing: 'Event Ticketing & QR',
+          cohorts: 'Cohorts & Courses LMS',
+          storefronts: 'Creator Storefronts',
+          mux_replays: 'Protected Mux Replays',
+          waitlist: 'Sold-Out Waitlists'
+        };
+
+        flagsList.innerHTML = Object.entries(flagLabels).map(([key, label]) => `
+          <label style="display:flex; justify-content:space-between; align-items:center; padding:0.5rem 0.75rem; background:var(--bg-input); border-radius:10px; font-weight:700; font-size:0.86rem;">
+            <span>${escapeHtml(label)}</span>
+            <input type="checkbox" class="flag-toggle-cb" data-flag="${escapeHtml(key)}" ${flags[key] !== false ? 'checked' : ''}>
+          </label>
+        `).join('');
+
+        document.getElementById('set-fee-pct').value = currentSettings.platform_fee_percent ?? 10;
+        document.getElementById('set-max-upload').value = currentSettings.max_upload_mb ?? 12;
+        document.getElementById('set-max-attendees').value = currentSettings.default_max_attendees ?? 100;
+        document.getElementById('set-maint-mode').checked = Boolean(currentSettings.maintenance_mode);
+        document.getElementById('set-maint-banner').value = currentSettings.maintenance_banner || '';
+        settingsDirty = false;
+        document.getElementById('settings-unsaved-badge').style.display = 'none';
+
+        const markDirty = () => {
+          settingsDirty = true;
+          document.getElementById('settings-unsaved-badge').style.display = 'inline-block';
+        };
+        document.querySelectorAll('#form-admin-settings input').forEach(inp => inp.addEventListener('change', markDirty));
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // --- AUTH & BOOT ---
+    async function verifyAndBoot() {
+      const gate = document.getElementById('admin-auth-gate');
+      try {
+        const me = await adminFetch('/api/admin/me');
+        adminActor = me.admin;
+        gate.classList.remove('active');
+        document.getElementById('admin-actor-email').textContent = adminActor.email || 'Admin';
+        document.getElementById('admin-actor-role').textContent = adminActor.role || 'admin';
+        const envBadge = document.getElementById('admin-env-badge');
+        if (envBadge) {
+          envBadge.textContent = me.environment || 'Staging';
+          envBadge.classList.toggle('staging', (me.environment || 'Staging') !== 'Production');
+        }
+
+        if (adminActor.role !== 'admin') {
+          document.querySelector('[data-admin-view="settings"]')?.style.setProperty('display', 'none');
+        } else {
+          document.querySelector('[data-admin-view="settings"]')?.style.removeProperty('display');
+        }
+
+        loadOverview();
+      } catch (err) {
+        gate.classList.add('active');
+        const msg = document.getElementById('admin-gate-msg');
+        if (msg) msg.textContent = err.message || 'Admin authorization required.';
+      }
+    }
+
+    async function initAdminConsole() {
+      setupShellNavigation();
+      updateImpersonationBanner();
+
+      document.getElementById('btn-exit-impersonation')?.addEventListener('click', () => {
+        sessionStorage.removeItem('rimostage_impersonating');
+        updateImpersonationBanner();
+        showToast('Exited View-As mode.', 'info');
+      });
+
+      document.getElementById('btn-close-user-detail')?.addEventListener('click', () => {
+        document.getElementById('modal-user-detail')?.classList.remove('active');
+      });
+
+      document.querySelectorAll('#overview-range-pills .filter-pill').forEach(p => {
+        p.addEventListener('click', () => {
+          document.querySelectorAll('#overview-range-pills .filter-pill').forEach(x => x.classList.remove('active'));
+          p.classList.add('active');
+          currentOverviewRange = p.dataset.range;
+          loadOverview();
+        });
+      });
+
+      ['users-search-input', 'users-status-filter', 'users-role-filter', 'users-sort-select'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', () => { usersPage = 1; loadUsers(); });
+        document.getElementById(id)?.addEventListener('change', () => { usersPage = 1; loadUsers(); });
+      });
+      document.getElementById('btn-users-prev')?.addEventListener('click', () => { if (usersPage > 1) { usersPage--; loadUsers(); } });
+      document.getElementById('btn-users-next')?.addEventListener('click', () => { usersPage++; loadUsers(); });
+
+      document.querySelectorAll('#data-entity-tabs .filter-pill').forEach(p => {
+        p.addEventListener('click', () => {
+          document.querySelectorAll('#data-entity-tabs .filter-pill').forEach(x => x.classList.remove('active'));
+          p.classList.add('active');
+          currentDataEntity = p.dataset.entity;
+          loadCoreData();
+        });
+      });
+      ['data-search-input', 'data-status-filter'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', loadCoreData);
+        document.getElementById(id)?.addEventListener('change', loadCoreData);
+      });
+      document.getElementById('btn-data-export-csv')?.addEventListener('click', () => {
+        downloadCsv(`rimostage-${currentDataEntity}.csv`, currentDataRows);
+      });
+
+      document.getElementById('btn-bulk-archive')?.addEventListener('click', async () => {
+        try {
+          const ids = Array.from(selectedDataIds);
+          const ok = await confirmDestructive({
+            title: 'Bulk Archive Records',
+            description: `You are about to archive/disable ${ids.length} ${currentDataEntity} record(s).`,
+            requireTyped: true
+          });
+          if (!ok) return;
+          await adminFetch(`/api/admin/data/${encodeURIComponent(currentDataEntity)}/bulk`, {
+            method: 'POST',
+            body: JSON.stringify({ ids, action: 'archive' })
+          });
+          showToast(`Archived ${ids.length} record(s).`, 'success');
+          loadCoreData();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+
+      document.getElementById('btn-bulk-restore')?.addEventListener('click', async () => {
+        try {
+          const ids = Array.from(selectedDataIds);
+          await adminFetch(`/api/admin/data/${encodeURIComponent(currentDataEntity)}/bulk`, {
+            method: 'POST',
+            body: JSON.stringify({ ids, action: 'restore' })
+          });
+          showToast(`Restored ${ids.length} record(s).`, 'success');
+          loadCoreData();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+
+      document.getElementById('btn-bulk-export')?.addEventListener('click', () => {
+        const selected = currentDataRows.filter(r => selectedDataIds.has(r.id));
+        downloadCsv(`rimostage-selected-${currentDataEntity}.csv`, selected);
+      });
+
+      document.querySelectorAll('#moderation-status-pills .filter-pill').forEach(p => {
+        p.addEventListener('click', () => {
+          document.querySelectorAll('#moderation-status-pills .filter-pill').forEach(x => x.classList.remove('active'));
+          p.classList.add('active');
+          currentModerationStatus = p.dataset.modStatus;
+          loadModeration();
+        });
+      });
+
+      document.getElementById('audit-search-input')?.addEventListener('input', loadAuditLogs);
+
+      document.getElementById('form-admin-settings')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const ok = await confirmDestructive({
+            title: 'Save System Settings',
+            description: 'Apply updated feature flags, platform fees, and operational limits across Rimostage?',
+            requireTyped: false
+          });
+          if (!ok) return;
+
+          const flags = {};
+          document.querySelectorAll('.flag-toggle-cb').forEach(cb => { flags[cb.dataset.flag] = cb.checked; });
+
+          await adminFetch('/api/admin/settings', {
+            method: 'POST',
+            body: JSON.stringify({
+              platform_fee_percent: parseFloat(document.getElementById('set-fee-pct').value),
+              max_upload_mb: parseInt(document.getElementById('set-max-upload').value, 10),
+              default_max_attendees: parseInt(document.getElementById('set-max-attendees').value, 10),
+              maintenance_mode: document.getElementById('set-maint-mode').checked,
+              maintenance_banner: document.getElementById('set-maint-banner').value.trim(),
+              feature_flags: flags
+            })
+          });
+          settingsDirty = false;
+          document.getElementById('settings-unsaved-badge').style.display = 'none';
+          showToast('System settings saved.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+
+      document.getElementById('form-admin-login')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('admin-gate-email').value.trim();
+        const password = document.getElementById('admin-gate-password').value;
+        const msg = document.getElementById('admin-gate-msg');
+        try {
+          const sb = await getSupabase();
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          await verifyAndBoot();
+        } catch (err) {
+          if (msg) msg.textContent = err.message || 'Sign-in failed.';
+          showToast(err.message || 'Sign-in failed.', 'error');
+        }
+      });
+
+      document.getElementById('form-admin-key-unlock')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setAdminKey(document.getElementById('admin-gate-key-input').value);
+        await verifyAndBoot();
+      });
+
+      await verifyAndBoot();
+    }
+
+    initAdminConsole();
+  </script>
 </body>
 </html>

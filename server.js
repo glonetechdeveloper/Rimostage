@@ -10,6 +10,7 @@ import rateLimit from 'express-rate-limit';
 import { AccessToken, EgressClient, EncodedFileOutput, WebhookReceiver, RoomServiceClient } from 'livekit-server-sdk';
 import Mux from '@mux/mux-node';
 import { createClient } from '@supabase/supabase-js';
+import { createAdminRouter } from './routes/admin.js';
 
 dotenv.config();
 
@@ -7591,8 +7592,14 @@ app.get('/api/analytics/host/:hostId', async (req, res) => {
 });
 
 // ============================================================================
-// E7: ADMIN PANEL, ABUSE REPORTS, AUDIT LOGS & STREAM HEARTBEAT
+// ADMIN PANEL ROUTER & TRUST MODERATION
 // ============================================================================
+const recentAdminErrors = [];
+app.use('/api/admin', createAdminRouter({ supabase, sendEmail, recentErrorsRef: recentAdminErrors }));
+
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
 
 async function isAdminRequest(req) {
   const adminSecret = process.env.ADMIN_SECRET || '';
