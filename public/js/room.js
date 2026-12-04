@@ -21,6 +21,14 @@ let isAudioOnlyMode = false;
 let remoteVideoPublication = null;
 let activeEgressId = null;
 let isRecordingActive = false;
+let guestTokenParam = null;
+let eventIdParam = null;
+let guestCanPublish = false;
+let guestChatEnabled = true;
+let guestServerLivekitToken = null;
+let guestServerLivekitUrl = null;
+let cohostTokenParam = null;
+let pinnedParticipantId = null;
 const raisedHands = new Set();
 
 export async function initRoom() {
@@ -70,22 +78,136 @@ export async function initRoom() {
 async function proceedWithRoomJoin() {
   const urlParams = new URLSearchParams(window.location.search);
   const sessionId = urlParams.get('sessionId');
+  eventIdParam = urlParams.get('eventId');
+  guestTokenParam = urlParams.get('guestToken');
+  cohostTokenParam = urlParams.get('cohostToken');
   const roomNameParam = urlParams.get('room');
   const isHostParam = urlParams.get('host') === 'true' || urlParams.get('role') === 'host';
 
   // Determine host status based on profile role and URL param
   isHost = isHostParam && currentUser?.profile?.role === 'host' && !currentUser?.isGuest;
 
-  await loadSessionData(sessionId, roomNameParam);
+  if (cohostTokenParam) {
+    try {
+      const chRes = await fetch(`/api/cohosts/join/${encodeURIComponent(cohostTokenParam)}`);
+      const chData = await chRes.json();
+      if (chRes.ok && chData.livekitToken) {
+        guestCanPublish = true;
+        guestServerLivekitToken = chData.livekitToken;
+        guestServerLivekitUrl = chData.livekitUrl;
+        if (chData.event) {
+          currentSession = {
+            id: chData.event.id,
+            title: chData.event.title,
+            livekit_room_name: chData.roomName,
+            course_id: null,
+            course_title: 'Co-Host Stage',
+            record_enabled: chData.event.record_enabled !== false
+          };
+        }
+      }
+    } catch (_) {}
+  } else if (guestTokenParam) {
+    const ready = await resolveGuestSessionOrWait(guestTokenParam);
+    if (!ready) return;
+  } else {
+    await loadSessionData(sessionId, roomNameParam, eventIdParam);
+  }
+
   setupUI();
   await ensureLiveKitSDK();
   await joinRoom();
 }
 
+async function resolveGuestSessionOrWait(token) {
+  try {
+    const res = await fetch(`/api/guests/status/${encodeURIComponent(token)}`);
+    const data = await res.json();
+    if (res.status === 403 || data.status === 'removed') {
+      alert(data.error || 'You have been removed from this session.');
+      window.location.href = '/index.html';
+      return false;
+    }
+    if (data.status === 'waiting') {
+      const waitScreen = document.getElementById('guest-waiting-screen');
+      if (waitScreen) {
+        waitScreen.style.display = 'flex';
+        waitScreen.classList.add('active');
+      }
+      await new Promise((resolve) => {
+        const timer = setInterval(async () => {
+          try {
+            const pollRes = await fetch(`/api/guests/status/${encodeURIComponent(token)}`);
+            const pollData = await pollRes.json();
+            if (pollData.status === 'removed' || pollRes.status === 403) {
+              clearInterval(timer);
+              alert(pollData.error || 'You were not admitted to this room.');
+              window.location.href = '/index.html';
+              resolve(false);
+            } else if (pollData.status !== 'waiting' && pollData.livekitToken) {
+              clearInterval(timer);
+              if (waitScreen) waitScreen.style.display = 'none';
+              applyGuestSessionPayload(pollData);
+              resolve(true);
+            }
+          } catch (_) {}
+        }, 3000);
+      });
+      return true;
+    }
+    if (data.livekitToken) {
+      applyGuestSessionPayload(data);
+      return true;
+    }
+  } catch (err) {
+    console.warn('Guest status check notice:', err.message);
+  }
+  return true;
+}
+
+function applyGuestSessionPayload(data) {
+  guestCanPublish = Boolean(data.canPublish);
+  guestChatEnabled = data.guestChatEnabled !== false;
+  guestServerLivekitToken = data.livekitToken || null;
+  guestServerLivekitUrl = data.livekitUrl || null;
+  if (data.event) {
+    currentSession = {
+      id: data.event.id,
+      title: data.event.title || 'Live Event',
+      livekit_room_name: data.roomName || data.event.livekit_room_name,
+      course_id: null,
+      course_title: data.event.event_type === 'instant_meeting' ? 'Instant Meeting' : 'Live Event',
+      record_enabled: data.event.record_enabled !== false
+    };
+  }
+}
+
 /**
  * Load session and course details from Supabase
  */
-async function loadSessionData(sessionId, fallbackRoomName) {
+async function loadSessionData(sessionId, fallbackRoomName, eventId = null) {
+  if (eventId && !sessionId) {
+    try {
+      const sb = await getSupabase();
+      const { data: ev } = await sb.from('events').select('*').eq('id', eventId).maybeSingle();
+      if (ev) {
+        currentSession = {
+          id: ev.id,
+          title: ev.title,
+          livekit_room_name: ev.livekit_room_name || fallbackRoomName,
+          course_id: null,
+          course_title: ev.event_type === 'instant_meeting' ? 'Instant Meeting' : 'Live Event',
+          record_enabled: ev.record_enabled !== false,
+          waiting_room: ev.waiting_room,
+          is_locked: ev.is_locked,
+          guest_chat_enabled: ev.guest_chat_enabled
+        };
+        if (ev.host_id === currentUser?.user?.id) isHost = true;
+        return;
+      }
+    } catch (_) {}
+  }
+
   if (!sessionId) {
     currentSession = {
       id: null,
@@ -245,6 +367,22 @@ function setupUI() {
     });
 
     setupParticipantMediaControls();
+
+    // Enforce subscribe-only for guests unless promoted by host
+    if ((currentUser?.isGuest || guestTokenParam) && !guestCanPublish) {
+      document.getElementById('btn-toggle-mic')?.style.setProperty('display', 'none');
+      document.getElementById('btn-toggle-cam')?.style.setProperty('display', 'none');
+    }
+
+    if (!guestChatEnabled) {
+      const chatInput = document.getElementById('chat-input');
+      const chatBtn = document.getElementById('chat-send-btn');
+      if (chatInput) {
+        chatInput.disabled = true;
+        chatInput.placeholder = 'Guest chat is disabled by the host';
+      }
+      if (chatBtn) chatBtn.disabled = true;
+    }
   }
 
   // Setup Zoom/Meet drawer, views, popovers, and tools
@@ -256,19 +394,32 @@ function setupUI() {
   setupFullscreenToggle();
   setupReactionsAndHandRaise();
   setupPersonalNotepad();
+  setupPollsAndQA();
   renderParticipants();
   if (isHost) {
     setupBroadcastEffects();
+    if (eventIdParam) setupHostEventControls(eventIdParam);
   }
 
-  // Leave room button
+  // Leave room button (offer post-session signup for guests, never before)
   document.getElementById('btn-leave-room')?.addEventListener('click', async () => {
     if (confirm('Leave this live classroom?')) {
       if (isHost && activeEgressId) {
         await stopRecording();
       }
       if (livekitRoom) livekitRoom.disconnect();
-      window.location.href = isHost ? '/host-dashboard.html' : (currentUser?.isGuest ? '/index.html' : '/student-dashboard.html');
+      if (currentUser?.isGuest) {
+        const postModal = document.getElementById('modal-post-session-signup');
+        if (postModal) {
+          postModal.style.display = 'flex';
+          postModal.classList.add('active');
+          document.getElementById('btn-skip-post-signup')?.addEventListener('click', () => {
+            window.location.href = '/index.html';
+          });
+          return;
+        }
+      }
+      window.location.href = isHost ? '/host-dashboard.html' : '/student-dashboard.html';
     }
   });
 }
@@ -288,32 +439,38 @@ async function joinRoom() {
   const name = currentUser.profile?.full_name || currentUser.user.email.split('@')[0];
 
   try {
-    // Request access token from server.js with session and user ID for access verification
-    const { res: tokenRes, data: tokenData } = await apiFetch('/api/livekit/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomName,
-        identity,
-        name,
-        isHost,
-        sessionId: currentSession.id,
-        userId: currentUser.user.id
-      })
-    });
+    let token = guestServerLivekitToken;
+    let livekitUrl = guestServerLivekitUrl;
 
-    // Phase 4: Handle 403 Forbidden / Payment Required
-    if (tokenRes.status === 403 || tokenData.code === 'PAYMENT_REQUIRED') {
-      alert(tokenData.error || 'Access Denied: Payment or enrollment required to join this live class session.');
-      window.location.href = `/course.html?id=${currentSession.course_id}`;
-      return;
+    if (!token || !livekitUrl) {
+      // Request access token from server.js with session and user ID for access verification
+      const { res: tokenRes, data: tokenData } = await apiFetch('/api/livekit/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomName,
+          identity,
+          name,
+          isHost,
+          sessionId: currentSession.id,
+          userId: currentUser.user.id
+        })
+      });
+
+      // Phase 4: Handle 403 Forbidden / Payment Required
+      if (tokenRes.status === 403 || tokenData.code === 'PAYMENT_REQUIRED') {
+        alert(tokenData.error || 'Access Denied: Payment or enrollment required to join this live class session.');
+        window.location.href = `/course.html?id=${currentSession.course_id}`;
+        return;
+      }
+
+      if (!tokenRes.ok || !tokenData.token) {
+        throw new Error(tokenData.error || 'Failed to obtain LiveKit token');
+      }
+
+      token = tokenData.token;
+      livekitUrl = tokenData.livekitUrl;
     }
-
-    if (!tokenRes.ok || !tokenData.token) {
-      throw new Error(tokenData.error || 'Failed to obtain LiveKit token');
-    }
-
-    const { token, livekitUrl } = tokenData;
 
     // Create LiveKit Room with low-bandwidth Dynacast & AdaptiveStream
     livekitRoom = new LK.Room({
@@ -1061,6 +1218,7 @@ function renderParticipants() {
             ${p.isMuted ? 'Muted' : 'Live'}
           </span>
           ${isHost && !p.isLocal ? `
+            <button class="btn btn-secondary btn-sm" type="button" style="padding: 0.15rem 0.5rem; font-size: 0.7rem; border-radius: 999px;" onclick="window.pinParticipantToStage('${escapeHtml(p.identity)}', '${escapeHtml(p.rawName)}')">${pinnedParticipantId === p.identity ? 'Unpin' : 'Pin'}</button>
             <button class="btn btn-danger btn-sm" type="button" style="padding: 0.15rem 0.5rem; font-size: 0.7rem; border-radius: 999px;" onclick="window.moderateRemoveUser('${escapeHtml(p.identity)}', '${escapeHtml(p.rawName)}')">Remove</button>
           ` : ''}
         </div>
@@ -1405,6 +1563,261 @@ window.toggleStagePreset = function(idx) {
   }
   renderPresetCards();
 };
+
+function setupHostEventControls(eventId) {
+  const panel = document.getElementById('host-event-controls-panel');
+  if (!panel) return;
+  panel.style.display = 'block';
+
+  const waitingToggle = document.getElementById('ctrl-waiting-room');
+  const lockToggle = document.getElementById('ctrl-lock-room');
+  const chatToggle = document.getElementById('ctrl-guest-chat');
+
+  if (waitingToggle && currentSession) waitingToggle.checked = Boolean(currentSession.waiting_room);
+  if (lockToggle && currentSession) lockToggle.checked = Boolean(currentSession.is_locked);
+  if (chatToggle && currentSession) chatToggle.checked = currentSession.guest_chat_enabled !== false;
+
+  const pushControls = async () => {
+    try {
+      await apiFetch(`/api/events/${encodeURIComponent(eventId)}/controls`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostId: currentUser?.user?.id,
+          waitingRoom: Boolean(waitingToggle?.checked),
+          isLocked: Boolean(lockToggle?.checked),
+          guestChatEnabled: Boolean(chatToggle?.checked)
+        })
+      });
+    } catch (err) {
+      console.warn('Could not update event controls:', err.message);
+    }
+  };
+
+  waitingToggle?.addEventListener('change', pushControls);
+  lockToggle?.addEventListener('change', pushControls);
+  chatToggle?.addEventListener('change', pushControls);
+
+  const refreshGuestQueue = async () => {
+    try {
+      const { res, data } = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/guests`);
+      if (!res.ok || !Array.isArray(data.guests)) return;
+      const waiting = data.guests.filter(g => g.status === 'waiting');
+      const box = document.getElementById('host-waiting-guests-box');
+      const list = document.getElementById('host-waiting-guests-list');
+      if (!box || !list) return;
+      if (waiting.length === 0) {
+        box.style.display = 'none';
+        list.innerHTML = '';
+      } else {
+        box.style.display = 'block';
+        list.innerHTML = waiting.map(g => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; margin-bottom:0.35rem; font-size:0.78rem;">
+            <span>${escapeHtml(g.display_name)}</span>
+            <div style="display:flex; gap:0.25rem;">
+              <button type="button" class="btn btn-primary btn-sm" style="padding:0.12rem 0.45rem; font-size:0.7rem;" onclick="window.admitWaitingGuest('${g.id}', 'admit')">Admit</button>
+              <button type="button" class="btn btn-danger btn-sm" style="padding:0.12rem 0.45rem; font-size:0.7rem;" onclick="window.admitWaitingGuest('${g.id}', 'deny')">Deny</button>
+            </div>
+          </div>
+        `).join('');
+      }
+    } catch (_) {}
+  };
+
+  window.admitWaitingGuest = async (guestId, action) => {
+    await apiFetch(`/api/guests/${encodeURIComponent(guestId)}/admit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action })
+    });
+    refreshGuestQueue();
+  };
+
+  refreshGuestQueue();
+  setInterval(refreshGuestQueue, 5000);
+
+  document.getElementById('btn-invite-cohost')?.addEventListener('click', async () => {
+    const name = prompt('Co-host name:', 'Co-Host');
+    if (!name) return;
+    const { res, data } = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/cohosts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (res.ok && data.cohostUrl) {
+      await navigator.clipboard.writeText(data.cohostUrl).catch(() => {});
+      alert('Co-Host invite link copied to clipboard:\n' + data.cohostUrl);
+    }
+  });
+
+  document.getElementById('btn-sell-replay-now')?.addEventListener('click', async () => {
+    const priceNgn = prompt('Replay price in NGN (0 for free):', '2000');
+    if (priceNgn === null) return;
+    const { res, data } = await apiFetch(`/api/events/${encodeURIComponent(eventId)}/sell-replay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ priceKobo: Math.round((parseFloat(priceNgn) || 0) * 100) })
+    });
+    if (res.ok) {
+      alert(`Replay published! ${data.sharePath ? `Share link: ${window.location.origin}${data.sharePath}` : ''}`);
+    }
+  });
+}
+
+window.pinParticipantToStage = (identity, name) => {
+  pinnedParticipantId = pinnedParticipantId === identity ? null : identity;
+  if (stageCompositor) {
+    if (pinnedParticipantId) {
+      stageCompositor.setLowerThird({ visible: true, name, title: 'Pinned Speaker' });
+    } else {
+      stageCompositor.setLowerThird({ visible: false });
+    }
+  }
+  renderParticipants();
+};
+
+function setupPollsAndQA() {
+  const roomKey = currentSession?.id || currentSession?.livekit_room_name || 'open-stage';
+  const hostPollBox = document.getElementById('host-create-poll-box');
+  if (isHost && hostPollBox) hostPollBox.style.display = 'block';
+
+  const pollsContainer = document.getElementById('live-polls-container');
+  const qaContainer = document.getElementById('live-qa-container');
+
+  async function refreshPolls() {
+    if (!pollsContainer) return;
+    try {
+      const res = await fetch(`/api/live/polls/${encodeURIComponent(roomKey)}`);
+      const data = await res.json();
+      const polls = data.polls || [];
+      if (polls.length === 0) {
+        pollsContainer.innerHTML = '<div style="font-size:0.8rem; color:var(--meet-muted);">No active polls yet.</div>';
+        return;
+      }
+      pollsContainer.innerHTML = polls.map(p => `
+        <div class="studio-card" style="margin-bottom:0;">
+          <div style="font-weight:800; font-size:0.86rem; color:#fff; margin-bottom:0.45rem;">${escapeHtml(p.question)}</div>
+          ${(p.options || []).map((opt, idx) => {
+            const count = (p.counts && p.counts[idx]) || 0;
+            const pct = p.totalVotes > 0 ? Math.round((count / p.totalVotes) * 100) : 0;
+            return `
+              <button type="button" class="btn btn-secondary btn-sm btn-vote-poll" data-poll="${escapeHtml(p.id)}" data-idx="${idx}" style="width:100%; justify-content:space-between; margin-bottom:0.35rem; font-size:0.78rem;">
+                <span>${escapeHtml(opt.text)}</span>
+                <span>${pct}% (${count})</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `).join('');
+
+      pollsContainer.querySelectorAll('.btn-vote-poll').forEach(b => {
+        b.addEventListener('click', async () => {
+          await fetch(`/api/live/polls/${encodeURIComponent(b.dataset.poll)}/vote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ voterId: currentUser?.user?.id || 'guest', optionIndex: parseInt(b.dataset.idx, 10) })
+          });
+          refreshPolls();
+        });
+      });
+    } catch (_) {}
+  }
+
+  async function refreshQA() {
+    if (!qaContainer) return;
+    try {
+      const res = await fetch(`/api/live/qa/${encodeURIComponent(roomKey)}`);
+      const data = await res.json();
+      const qs = data.questions || [];
+      if (qs.length === 0) {
+        qaContainer.innerHTML = '<div style="font-size:0.8rem; color:var(--meet-muted);">No questions yet.</div>';
+        return;
+      }
+      qaContainer.innerHTML = qs.map(q => `
+        <div class="studio-card" style="margin-bottom:0; padding:0.7rem;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+            <div>
+              <div style="font-size:0.72rem; color:#93c5fd; font-weight:700;">${escapeHtml(q.author_name)} ${q.is_answered ? '• Answered' : ''}</div>
+              <div style="font-size:0.83rem; color:#fff; margin-top:0.15rem;">${escapeHtml(q.question_text)}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm btn-upvote-qa" data-id="${escapeHtml(q.id)}" style="font-size:0.72rem; padding:0.2rem 0.55rem; border-radius:999px;">
+              +${q.upvotes || 1}
+            </button>
+          </div>
+          ${isHost && !q.is_answered ? `<button type="button" class="btn btn-primary btn-sm btn-answer-qa" data-id="${escapeHtml(q.id)}" style="margin-top:0.4rem; font-size:0.7rem; padding:0.15rem 0.5rem;">Mark Answered</button>` : ''}
+        </div>
+      `).join('');
+
+      qaContainer.querySelectorAll('.btn-upvote-qa').forEach(b => {
+        b.addEventListener('click', async () => {
+          await fetch(`/api/live/qa/${encodeURIComponent(b.dataset.id)}/upvote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ voterId: currentUser?.user?.id || 'guest' })
+          });
+          refreshQA();
+        });
+      });
+
+      qaContainer.querySelectorAll('.btn-answer-qa').forEach(b => {
+        b.addEventListener('click', async () => {
+          await fetch(`/api/live/qa/${encodeURIComponent(b.dataset.id)}/answer`, { method: 'POST' });
+          refreshQA();
+        });
+      });
+    } catch (_) {}
+  }
+
+  document.getElementById('form-create-poll')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = document.getElementById('poll-question-input').value.trim();
+    const opts = document.getElementById('poll-options-input').value.split(',').map(s => s.trim()).filter(Boolean);
+    if (!q || opts.length < 2) return alert('Enter a question and at least 2 comma-separated options.');
+    await fetch('/api/live/polls', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: roomKey, question: q, options: opts, createdBy: currentUser?.user?.id })
+    });
+    document.getElementById('form-create-poll').reset();
+    refreshPolls();
+  });
+
+  document.getElementById('form-submit-qa')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('qa-question-input');
+    const txt = input?.value.trim();
+    if (!txt) return;
+    await fetch('/api/live/qa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: roomKey,
+        authorId: currentUser?.user?.id || 'guest',
+        authorName: currentUser?.profile?.full_name || 'Guest',
+        questionText: txt
+      })
+    });
+    input.value = '';
+    refreshQA();
+  });
+
+  document.getElementById('form-post-event-feedback')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await fetch(`/api/events/${encodeURIComponent(roomKey)}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        respondentName: currentUser?.profile?.full_name || 'Guest',
+        rating: parseInt(document.getElementById('post-fb-rating').value, 10) || 5,
+        comment: document.getElementById('post-fb-comment').value.trim()
+      })
+    });
+    document.getElementById('form-post-event-feedback').innerHTML = '<div style="color:#34d399; font-weight:800; font-size:0.84rem;">Thank you for your feedback!</div>';
+  });
+
+  refreshPolls();
+  refreshQA();
+}
 
 function escapeHtml(str) {
   if (!str) return '';

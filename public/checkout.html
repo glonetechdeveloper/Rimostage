@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Checkout — Rimostage</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+</head>
+<body>
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="/index.html" class="brand" title="Rimostage">
+        <img src="/logo.png" alt="Rimostage">
+      </a>
+      <div class="nav-actions">
+        <a href="/index.html" class="btn btn-secondary btn-sm">Cancel</a>
+      </div>
+    </header>
+  </div>
+
+  <main style="max-width: 600px; margin: 6.5rem auto 4rem auto; padding: 0 1.25rem; width: 100%;">
+    <div id="checkout-loading" class="card" style="text-align: center; padding: 2.5rem;">
+      <div style="font-weight: 800; color: var(--navy-dark);">Preparing secure checkout...</div>
+    </div>
+
+    <div id="checkout-error-box" class="card" style="display: none; text-align: center; padding: 2.5rem;">
+      <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">Checkout Unavailable</h2>
+      <p id="checkout-error-msg" style="color: var(--text-secondary); margin-bottom: 1.25rem;"></p>
+      <a href="/index.html" class="btn btn-primary">Return Home</a>
+    </div>
+
+    <div id="checkout-card" class="card" style="display: none; padding: 2rem;">
+      <div style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--blue-primary); margin-bottom: 0.35rem;">Rimostage Checkout</div>
+      <h1 id="chk-title" style="font-size: 1.45rem; font-weight: 900; color: var(--navy-dark); margin-bottom: 1.25rem;"></h1>
+
+      <form id="form-unified-checkout" style="display: flex; flex-direction: column; gap: 0.9rem;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="chk-name">Full Name *</label>
+          <input type="text" id="chk-name" class="form-control" placeholder="Your full name" required>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="chk-email">Email Address (for receipt) *</label>
+          <input type="email" id="chk-email" class="form-control" placeholder="you@example.com" required>
+        </div>
+
+        <div class="form-group" id="chk-pwyw-group" style="display: none; margin-bottom: 0;">
+          <label class="form-label" for="chk-pwyw-amount">Pay What You Want (NGN)</label>
+          <input type="number" id="chk-pwyw-amount" class="form-control" min="0" value="0">
+        </div>
+
+        <div style="display: flex; gap: 0.5rem; align-items: flex-end;">
+          <div class="form-group" style="flex: 1; margin-bottom: 0;">
+            <label class="form-label" for="chk-coupon">Coupon / Discount Code</label>
+            <input type="text" id="chk-coupon" class="form-control" placeholder="e.g. EARLY20" style="text-transform: uppercase;">
+          </div>
+          <button type="button" id="btn-apply-coupon" class="btn btn-secondary">Apply</button>
+        </div>
+        <div id="chk-coupon-msg" style="font-size: 0.8rem; font-weight: 700; display: none;"></div>
+
+        <!-- Order Summary -->
+        <div style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem; font-size: 0.88rem; display: flex; flex-direction: column; gap: 0.45rem;">
+          <div style="display: flex; justify-content: space-between;">
+            <span style="color: var(--text-secondary);">Subtotal</span>
+            <strong id="chk-subtotal">₦0</strong>
+          </div>
+          <div id="chk-discount-row" style="display: none; justify-content: space-between; color: #059669;">
+            <span>Coupon Discount</span>
+            <strong id="chk-discount">-₦0</strong>
+          </div>
+          <div id="chk-fee-row" style="display: none; justify-content: space-between; color: var(--text-secondary);">
+            <span>Processing Fee</span>
+            <strong id="chk-fee">₦0</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding-top: 0.45rem; border-top: 1px solid var(--border-color); font-size: 1.05rem;">
+            <strong style="color: var(--navy-dark);">Total</strong>
+            <strong id="chk-total" style="color: var(--blue-primary);">₦0</strong>
+          </div>
+        </div>
+
+        <div id="chk-submit-error" style="display: none; font-size: 0.82rem; color: var(--accent-danger); font-weight: 700;"></div>
+
+        <button type="submit" id="btn-chk-pay" class="btn btn-primary" style="width: 100%; font-weight: 800; padding: 0.85rem;">
+          Complete Payment
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <script type="module" src="/js/checkout-page.js"></script>
+</body>
+</html>

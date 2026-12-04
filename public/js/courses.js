@@ -1,7 +1,7 @@
 /**
  * Rimostage Course Details, Creator Studio Customizer & Synchronized Wallet Checkout
  */
-import { getSupabase } from './supabase.js';
+import { getSupabase, getApiBaseUrl } from './supabase.js';
 import { protectPage } from './auth.js';
 import { initiateCheckout, formatKoboToNGN } from './checkout.js';
 import { initInactivityAutoLogout } from './inactivity.js';
@@ -74,6 +74,7 @@ export async function initCoursePage() {
   await loadCourseResources();
   await loadCourseCohorts();
   await loadCourseStudents();
+  await loadStructuredCurriculumAndDiscussions();
   setupReviewsModule();
   await loadCourseReviews();
 
@@ -81,12 +82,174 @@ export async function initCoursePage() {
   setupWalletDepositHandler();
 }
 
+async function loadStructuredCurriculumAndDiscussions() {
+  const container = document.getElementById('e4-curriculum-container');
+  const progressBar = document.getElementById('e4-progress-bar');
+  const progressLabel = document.getElementById('e4-progress-label');
+  const certBtn = document.getElementById('btn-view-course-cert');
+  const addSecBtn = document.getElementById('btn-e4-add-section');
+  const addLesBtn = document.getElementById('btn-e4-add-lesson');
+  const discList = document.getElementById('course-discussions-list');
+  const discForm = document.getElementById('form-course-discussion');
+  if (!container) return;
+
+  if (isHost) {
+    if (addSecBtn) addSecBtn.style.display = 'inline-flex';
+    if (addLesBtn) addLesBtn.style.display = 'inline-flex';
+  }
+
+  async function refreshCurriculum() {
+    try {
+      const apiBase = getApiBaseUrl();
+      const res = await fetch(`${apiBase}/api/courses/${encodeURIComponent(courseId)}/curriculum?userId=${encodeURIComponent(currentUser?.user?.id || '')}`);
+      const data = await res.json();
+      const sections = data.sections || [];
+      const lessons = data.lessons || [];
+      const pct = data.progressPercent || 0;
+
+      if (progressBar) progressBar.style.width = `${pct}%`;
+      if (progressLabel) progressLabel.textContent = `${pct}% completed (${data.completedCount || 0}/${data.totalLessons || 0} lessons)`;
+      if (certBtn && data.certificate?.certificate_code) {
+        certBtn.style.display = 'inline-flex';
+        certBtn.href = `/certificate.html?code=${encodeURIComponent(data.certificate.certificate_code)}`;
+      }
+
+      if (lessons.length === 0 && sections.length === 0) {
+        container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-muted);">No structured sections or lessons added yet.</div>';
+        return;
+      }
+
+      const renderLessonRow = (l) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.7rem 0.9rem; border:1px solid var(--border-color); border-radius:10px; margin-bottom:0.5rem; background:${l.locked ? 'var(--bg-input)' : '#fff'};">
+          <div>
+            <div style="font-weight:800; font-size:0.9rem; color:var(--navy-dark);">
+              ${escapeHtml(l.title)}
+              <span style="font-size:0.72rem; font-weight:700; color:var(--blue-primary); margin-left:0.4rem;">[${escapeHtml(l.lesson_type)}]</span>
+            </div>
+            ${l.locked
+              ? `<div style="font-size:0.78rem; color:#d97706; font-weight:700;">Locked: ${escapeHtml(l.lockReason || 'Drip schedule')}</div>`
+              : (l.content_text ? `<div style="font-size:0.8rem; color:var(--text-secondary); margin-top:0.2rem;">${escapeHtml(l.content_text.slice(0, 140))}</div>` : '')}
+            ${!l.locked && l.file_url ? `<a href="${escapeHtml(l.file_url)}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem; font-weight:700; color:var(--blue-primary);">Open Attachment &rarr;</a>` : ''}
+          </div>
+          ${!l.locked && (hasCourseAccess || isHost) ? `
+            <button type="button" class="btn ${l.completed ? 'btn-secondary' : 'btn-primary'} btn-sm btn-complete-lesson" data-id="${escapeHtml(l.id)}">
+              ${l.completed ? 'Completed' : 'Mark Complete'}
+            </button>
+          ` : ''}
+        </div>
+      `;
+
+      let html = '';
+      if (sections.length > 0) {
+        sections.forEach(sec => {
+          const secLessons = lessons.filter(l => l.section_id === sec.id);
+          html += `
+            <div style="margin-bottom:1.15rem;">
+              <div style="font-weight:800; font-size:0.95rem; color:var(--navy-dark); margin-bottom:0.5rem;">${escapeHtml(sec.title)}</div>
+              ${secLessons.length > 0 ? secLessons.map(renderLessonRow).join('') : '<div style="font-size:0.8rem; color:var(--text-muted);">No lessons in this section yet.</div>'}
+            </div>
+          `;
+        });
+        const unsectioned = lessons.filter(l => !l.section_id);
+        if (unsectioned.length > 0) html += unsectioned.map(renderLessonRow).join('');
+      } else {
+        html = lessons.map(renderLessonRow).join('');
+      }
+
+      container.innerHTML = html;
+      container.querySelectorAll('.btn-complete-lesson').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const apiBase = getApiBaseUrl();
+          await fetch(`${apiBase}/api/lessons/${encodeURIComponent(btn.dataset.id)}/complete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: currentUser?.user?.id, courseId })
+          });
+          await refreshCurriculum();
+        });
+      });
+    } catch (_) {
+      container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-muted);">Curriculum unavailable offline.</div>';
+    }
+  }
+
+  addSecBtn?.addEventListener('click', async () => {
+    const title = prompt('Enter section title (e.g. Module 1: Foundations):');
+    if (!title) return;
+    const apiBase = getApiBaseUrl();
+    await fetch(`${apiBase}/api/courses/${encodeURIComponent(courseId)}/sections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title })
+    });
+    refreshCurriculum();
+  });
+
+  addLesBtn?.addEventListener('click', async () => {
+    const title = prompt('Lesson title:');
+    if (!title) return;
+    const lessonType = prompt('Type (video, text, file, live_session):', 'text') || 'text';
+    const contentText = prompt('Lesson summary or notes (optional):', '') || '';
+    const apiBase = getApiBaseUrl();
+    await fetch(`${apiBase}/api/courses/${encodeURIComponent(courseId)}/lessons`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, lessonType, contentText })
+    });
+    refreshCurriculum();
+  });
+
+  async function refreshDiscussions() {
+    if (!discList) return;
+    try {
+      const apiBase = getApiBaseUrl();
+      const res = await fetch(`${apiBase}/api/discussions/course/${encodeURIComponent(courseId)}`);
+      const data = await res.json();
+      const posts = data.posts || [];
+      discList.innerHTML = posts.length === 0
+        ? '<div style="font-size:0.84rem; color:var(--text-muted);">No discussions yet. Start the conversation!</div>'
+        : posts.map(p => `
+          <div style="background:var(--bg-input); border:1px solid var(--border-color); border-radius:10px; padding:0.75rem 0.9rem;">
+            <div style="display:flex; justify-content:space-between; font-size:0.76rem; color:var(--text-muted); margin-bottom:0.2rem;">
+              <strong style="color:var(--navy-dark);">${escapeHtml(p.author_name)}</strong>
+              <span>${new Date(p.created_at).toLocaleString()}</span>
+            </div>
+            <div style="font-size:0.88rem; color:var(--text-primary);">${escapeHtml(p.content)}</div>
+          </div>
+        `).join('');
+    } catch (_) {}
+  }
+
+  discForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('course-discussion-input');
+    const content = input?.value.trim();
+    if (!content || !currentUser?.user?.id) return;
+    const apiBase = getApiBaseUrl();
+    await fetch(`${apiBase}/api/discussions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetType: 'course',
+        targetId: courseId,
+        userId: currentUser.user.id,
+        authorName: currentUser.profile?.full_name || currentUser.user.email.split('@')[0],
+        content
+      })
+    });
+    input.value = '';
+    refreshDiscussions();
+  });
+
+  await refreshCurriculum();
+  await refreshDiscussions();
+}
+
 /**
- * 1. Fetch User Wallet Balance
- */
+ * 1. Fetch User Wallet Balance */
 async function loadUserWallet() {
   try {
-    const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+    const apiBase = getApiBaseUrl();
     const res = await fetch(`${apiBase}/api/wallet/balance?userId=${encodeURIComponent(currentUser.user.id)}`);
     if (res.ok) {
       const data = await res.json();
@@ -127,7 +290,7 @@ async function loadCourseDetails() {
   // Fallback to server API if needed
   if (!course) {
     try {
-      const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+      const apiBase = getApiBaseUrl();
       const searchRes = await fetch(`${apiBase}/api/meets/search?q=${encodeURIComponent(courseId)}&filter=courses`);
       if (searchRes.ok) {
         const searchData = await searchRes.json();
@@ -510,7 +673,7 @@ function setupEditCourseHandler() {
     const instructorBio = (document.getElementById('edit-course-creator-bio') || document.getElementById('edit-instructor-bio'))?.value.trim();
 
     try {
-      const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+      const apiBase = getApiBaseUrl();
       const res = await fetch(`${apiBase}/api/courses/update`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -727,7 +890,7 @@ function setupAddCohortHandler() {
     existingCohorts.push(newCohort);
 
     try {
-      const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+      const apiBase = getApiBaseUrl();
       await fetch(`${apiBase}/api/courses/update`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -760,7 +923,7 @@ async function enrollWithWallet(id, amountKobo, title, hostId) {
   }
 
   try {
-    const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+    const apiBase = getApiBaseUrl();
     const res = await fetch(`${apiBase}/api/wallet/pay-course`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -824,7 +987,7 @@ function setupWalletDepositHandler() {
     btn.textContent = 'Processing Deposit...';
 
     try {
-      const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+      const apiBase = getApiBaseUrl();
       const res = await fetch(`${apiBase}/api/wallet/deposit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1122,7 +1285,7 @@ async function submitCourseReview() {
   }
 
   try {
-    const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+    const apiBase = getApiBaseUrl();
     const resp = await fetch(`${apiBase}/api/courses/${courseId}/reviews`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1162,7 +1325,7 @@ async function submitCourseReview() {
 
 async function loadCourseReviews() {
   try {
-    const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+    const apiBase = getApiBaseUrl();
     const resp = await fetch(`${apiBase}/api/courses/${courseId}/reviews`);
     if (!resp.ok) return;
 

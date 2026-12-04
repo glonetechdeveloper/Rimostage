@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Creator Storefront — Rimostage</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+</head>
+<body>
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="/index.html" class="brand" title="Rimostage">
+        <img src="/logo.png" alt="Rimostage">
+      </a>
+      <div class="nav-actions">
+        <a href="/login.html" class="btn btn-secondary btn-sm">Sign In</a>
+        <a href="/login.html?tab=signup" class="btn btn-primary btn-sm">Get Started</a>
+      </div>
+    </header>
+  </div>
+
+  <main style="max-width: 1080px; margin: 6.5rem auto 4rem auto; padding: 0 1.25rem; width: 100%;">
+    <div id="storefront-loading" class="card" style="text-align: center; padding: 2.5rem;">
+      <div style="font-weight: 800; color: var(--navy-dark);">Loading creator storefront...</div>
+    </div>
+
+    <div id="storefront-error" class="card" style="display: none; text-align: center; padding: 2.5rem;">
+      <h2 style="color: var(--navy-dark); font-weight: 800;">Storefront Not Found</h2>
+      <p style="color: var(--text-secondary);">This creator page does not exist yet.</p>
+      <a href="/index.html" class="btn btn-primary">Explore Rimostage</a>
+    </div>
+
+    <div id="storefront-content" style="display: none;">
+      <div id="sf-banner" style="height: 210px; border-radius: var(--radius-xl); background: linear-gradient(135deg, var(--navy-dark), var(--blue-primary)); background-size: cover; background-position: center; margin-bottom: -44px;"></div>
+      <div class="card" style="padding: 1.75rem 2rem; margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1.25rem;">
+        <div style="display: flex; align-items: center; gap: 1.15rem; flex-wrap: wrap;">
+          <img id="sf-logo" src="/r.png" alt="Creator" style="width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 4px solid #ffffff; background: #fff; box-shadow: var(--shadow-md);">
+          <div>
+            <h1 id="sf-name" style="font-size: 1.65rem; font-weight: 900; color: var(--navy-dark); margin: 0;"></h1>
+            <div id="sf-tagline" style="font-size: 0.92rem; color: var(--blue-primary); font-weight: 700; margin-top: 0.15rem;"></div>
+            <p id="sf-bio" style="font-size: 0.88rem; color: var(--text-secondary); margin: 0.35rem 0 0 0; max-width: 600px;"></p>
+          </div>
+        </div>
+        <button id="btn-sf-report" type="button" class="btn btn-secondary btn-sm">Report Page</button>
+      </div>
+
+      <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.3rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 1rem;">Upcoming Events &amp; Live Sessions</h2>
+        <div id="sf-events-grid" class="grid"></div>
+      </div>
+
+      <div style="margin-bottom: 2rem;">
+        <h2 style="font-size: 1.3rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 1rem;">Courses &amp; Replays</h2>
+        <div id="sf-courses-grid" class="grid"></div>
+      </div>
+
+      <div class="card" style="max-width: 560px; margin: 2rem auto 0 auto;">
+        <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.35rem;">Join Mailing List</h3>
+        <p style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 1rem;">Receive updates on upcoming events, workshops, and new releases. Opt out anytime.</p>
+        <form id="form-sf-subscribe" style="display: flex; flex-direction: column; gap: 0.65rem;">
+          <input type="text" id="sf-sub-name" class="form-control" placeholder="Your Name">
+          <input type="email" id="sf-sub-email" class="form-control" placeholder="Your Email *" required>
+          <label style="font-size: 0.78rem; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 0.4rem;">
+            <input type="checkbox" id="sf-sub-consent" required checked>
+            <span>I agree to receive email updates from this creator.</span>
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Subscribe</button>
+          <div id="sf-sub-msg" style="font-size: 0.82rem; font-weight: 700; display: none;"></div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="/js/storefront.js"></script>
+</body>
+</html>

@@ -62,6 +62,37 @@
 
     <!-- TAB 1: CURRICULUM & VIDEO LESSONS -->
     <div id="course-tab-curriculum" class="course-tab-panel">
+      <!-- E4: Structured Sections, Drip Lessons, Progress & Certificate -->
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;">
+          <div>
+            <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Structured Curriculum &amp; Progress</h2>
+            <div id="e4-progress-label" style="font-size: 0.84rem; color: var(--text-secondary);">0% completed</div>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <a id="btn-view-course-cert" href="#" class="btn btn-primary btn-sm" style="display: none;">View Certificate</a>
+            <button id="btn-e4-add-section" type="button" class="btn btn-secondary btn-sm host-only-element" style="display: none;">+ Add Section</button>
+            <button id="btn-e4-add-lesson" type="button" class="btn btn-primary btn-sm host-only-element" style="display: none;">+ Add Lesson</button>
+          </div>
+        </div>
+        <div style="height: 8px; background: var(--bg-input); border-radius: 999px; overflow: hidden; margin-bottom: 1.25rem;">
+          <div id="e4-progress-bar" style="height: 100%; width: 0%; background: var(--blue-primary); transition: width 0.25s ease;"></div>
+        </div>
+        <div id="e4-curriculum-container">
+          <div style="color: var(--text-muted); font-size: 0.85rem;">Loading structured lessons...</div>
+        </div>
+      </div>
+
+      <!-- E4: Course Discussion & Q&A -->
+      <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 1.5rem;">
+        <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">Course Discussion &amp; Q&amp;A</h3>
+        <form id="form-course-discussion" style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
+          <input type="text" id="course-discussion-input" class="form-control" placeholder="Ask a question or start a discussion..." required>
+          <button type="submit" class="btn btn-primary btn-sm">Post</button>
+        </form>
+        <div id="course-discussions-list" style="display: flex; flex-direction: column; gap: 0.65rem;"></div>
+      </div>
+
       <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm); margin-bottom: 2rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
           <div>

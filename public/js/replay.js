@@ -191,6 +191,13 @@ async function initializeMuxPlayer(playbackId, { recordingId, videoId }) {
   try {
     const isHost = currentUser.profile?.role === 'host';
 
+    // Show viewer email watermark overlay for content protection
+    const wm = document.getElementById('viewer-watermark');
+    if (wm && currentUser?.user?.email) {
+      wm.textContent = `${currentUser.user.email}`;
+      wm.style.display = 'block';
+    }
+
     // 1. Request signed playback token from server.js
     const { res: tokenRes, data: tokenData } = await apiFetch('/api/mux/playback-token', {
       method: 'POST',

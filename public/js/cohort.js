@@ -68,9 +68,58 @@ function updateNavUser() {
   }
 }
 
+async function setupCohortDiscussions() {
+  const listEl = document.getElementById('cohort-discussions-list');
+  const formEl = document.getElementById('form-cohort-discussion');
+  if (!listEl) return;
+
+  async function loadPosts() {
+    try {
+      const { res, data } = await apiFetch(`/api/discussions/cohort/${encodeURIComponent(cohortId)}`);
+      const posts = (res.ok && data.posts) ? data.posts : [];
+      listEl.innerHTML = posts.length === 0
+        ? '<div style="font-size:0.84rem; color:var(--text-muted);">No cohort discussions yet.</div>'
+        : posts.map(p => `
+          <div style="background:var(--bg-input); border:1px solid var(--border-color); border-radius:10px; padding:0.75rem 0.9rem;">
+            <div style="display:flex; justify-content:space-between; font-size:0.76rem; color:var(--text-muted); margin-bottom:0.2rem;">
+              <strong style="color:var(--navy-dark);">${escapeHtml(p.author_name)}</strong>
+              <span>${new Date(p.created_at).toLocaleString()}</span>
+            </div>
+            <div style="font-size:0.88rem; color:var(--text-primary);">${escapeHtml(p.content)}</div>
+          </div>
+        `).join('');
+    } catch (_) {}
+  }
+
+  formEl?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentUser?.user?.id) {
+      alert('Please sign in to post in the cohort discussion.');
+      return;
+    }
+    const input = document.getElementById('cohort-discussion-input');
+    const content = input?.value.trim();
+    if (!content) return;
+    await apiFetch('/api/discussions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetType: 'cohort',
+        targetId: cohortId,
+        userId: currentUser.user.id,
+        authorName: currentUser.profile?.full_name || currentUser.user.email.split('@')[0],
+        content
+      })
+    });
+    input.value = '';
+    loadPosts();
+  });
+
+  loadPosts();
+}
+
 /**
- * Load full cohort details, members, sessions, and announcements
- */
+ * Load full cohort details, members, sessions, and announcements */
 async function loadCohortDetails() {
   try {
     const userIdParam = currentUser ? `?userId=${encodeURIComponent(currentUser.user.id)}` : '';
@@ -83,6 +132,7 @@ async function loadCohortDetails() {
 
     renderHeroMeta();
     renderActionCard();
+    setupCohortDiscussions();
     renderSessions(data.sessions || []);
     renderAnnouncements(data.announcements || []);
     renderPeers(data.members || []);

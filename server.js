@@ -233,6 +233,52 @@ app.post('/api/auth/signup', async (req, res) => {
         console.warn('[Server Auth Notice] Supabase admin key rejected (' + error.message + '). Handing off to client SDK.');
         return res.status(200).json({ success: false, fallbackToClient: true });
       }
+
+      const isAlreadyRegistered = error.message && /already|exists|registered/i.test(error.message);
+      if (isAlreadyRegistered && assignedRole === 'host') {
+        try {
+          const anonKey = process.env.SUPABASE_ANON_KEY || supabaseKey;
+          const tempClient = createClient(supabaseUrl, anonKey, { auth: { persistSession: false } });
+          const { data: verifyData, error: verifyErr } = await tempClient.auth.signInWithPassword({ email, password });
+
+          if (verifyErr || !verifyData?.user) {
+            return res.status(400).json({
+              error: 'An account with this email already exists. Enter your existing account password to upgrade to Instructor, or sign in.'
+            });
+          }
+
+          const existingUser = verifyData.user;
+          const updatedName = full_name || existingUser.user_metadata?.full_name || userName;
+          await supabase.auth.admin.updateUserById(existingUser.id, {
+            user_metadata: {
+              ...(existingUser.user_metadata || {}),
+              full_name: updatedName,
+              role: 'host'
+            }
+          });
+
+          await supabase.from('profiles').upsert({
+            id: existingUser.id,
+            email: existingUser.email,
+            full_name: updatedName,
+            role: 'host'
+          });
+
+          return res.json({
+            success: true,
+            upgraded: true,
+            user: {
+              id: existingUser.id,
+              email: existingUser.email,
+              role: 'host',
+              full_name: updatedName
+            }
+          });
+        } catch (upgradeErr) {
+          return res.status(400).json({ error: upgradeErr.message || 'Could not upgrade account to instructor.' });
+        }
+      }
+
       return res.status(400).json({ error: error.message });
     }
 
@@ -382,16 +428,21 @@ app.post('/api/livekit/token', async (req, res) => {
       });
     }
 
+    const isGuestParticipant = !isHost && (
+      String(userId || '').startsWith('guest_') ||
+      String(identity || '').startsWith('guest_')
+    );
+
     const at = new AccessToken(livekitApiKey, livekitApiSecret, {
       identity,
       name: name || identity,
-      ttl: '4h'
+      ttl: isGuestParticipant ? '2h' : '4h'
     });
 
     at.addGrant({
       roomJoin: true,
       room: roomName,
-      canPublish: true,
+      canPublish: !isGuestParticipant,
       canPublishData: true,
       canSubscribe: true,
       roomAdmin: Boolean(isHost)
@@ -2580,6 +2631,18 @@ app.post('/api/mux/playback-token', async (req, res) => {
           console.warn('Playback access check error (proceeding):', checkErr.message);
         }
       }
+
+      // E7: Limit concurrent streams (max 2 active sessions per account within 2 minutes)
+      try {
+        const twoMinsAgo = new Date(Date.now() - 120000).toISOString();
+        await supabase.from('active_streams').delete().eq('user_id', userId).lt('last_heartbeat', twoMinsAgo);
+        const { data: activeList } = await supabase.from('active_streams').select('id').eq('user_id', userId);
+        if ((activeList || []).length >= 2) {
+          return res.status(429).json({ error: 'Concurrent stream limit reached (max 2 devices). Close another player to continue.' });
+        }
+        const streamSessionToken = crypto.randomBytes(12).toString('hex');
+        await supabase.from('active_streams').insert({ user_id: userId, playback_id: playbackId, session_token: streamSessionToken });
+      } catch (_) {}
     }
 
     let token = null;
@@ -3201,6 +3264,16 @@ app.post('/api/webhooks/paystack', async (req, res) => {
             }, { onConflict: 'student_id, course_id' });
           }
 
+          // E2: If event_ticket, issue QR tickets & email idempotently
+          if (paymentRecord.item_type === 'event_ticket' || paymentRecord.metadata?.kind === 'event_ticket') {
+            await issueEventTicketsFromPayment({
+              reference,
+              metadata: paymentRecord.metadata || data.metadata || {},
+              totalAmountKobo: paymentRecord.amount_kobo || data.amount || 0,
+              baseUrl: `${req.protocol}://${req.get('host')}`
+            }).catch(e => console.error('Webhook ticket issuance error:', e.message));
+          }
+
           // Dispatch purchase receipt email
           const buyerEmail = paymentRecord.customer_email || data.customer?.email;
           if (buyerEmail) {
@@ -3211,6 +3284,46 @@ app.post('/api/webhooks/paystack', async (req, res) => {
               referenceId: reference,
               html: generateReceiptEmailHtml(paymentRecord)
             }).catch(e => console.error('Error sending receipt email:', e.message));
+          }
+
+          // E3: Grant bundle items if item_type === 'bundle'
+          if (paymentRecord.item_type === 'bundle' && Array.isArray(paymentRecord.metadata?.bundleItems) && paymentRecord.user_id) {
+            for (const bItem of paymentRecord.metadata.bundleItems) {
+              if (bItem.itemType && bItem.itemId) {
+                await supabase.from('access_grants').upsert({
+                  user_id: paymentRecord.user_id,
+                  item_type: bItem.itemType,
+                  item_id: bItem.itemId,
+                  source: 'bundle',
+                  payment_id: paymentRecord.id,
+                  is_revoked: false
+                }, { onConflict: 'user_id, item_type, item_id' }).catch(() => {});
+              }
+            }
+          }
+
+          // E3: Record host payout ledger entry (idempotent by reference)
+          const metaHostId = paymentRecord.metadata?.hostId || null;
+          if (metaHostId) {
+            const { data: existingPayout } = await supabase.from('payouts').select('id').eq('reference', reference).maybeSingle();
+            if (!existingPayout) {
+              const gross = paymentRecord.amount_kobo || 0;
+              const pFee = paymentRecord.platform_fee_kobo || Math.round(gross * 0.10);
+              const procFee = paymentRecord.processing_fee_kobo || 0;
+              await supabase.from('payouts').insert({
+                host_id: metaHostId,
+                payment_id: paymentRecord.id,
+                reference,
+                gross_amount_kobo: gross,
+                platform_fee_kobo: pFee,
+                processing_fee_kobo: procFee,
+                net_host_kobo: Math.max(0, gross - pFee - (paymentRecord.fee_bearer === 'host' ? procFee : 0)),
+                currency: paymentRecord.currency || 'NGN',
+                fee_bearer: paymentRecord.fee_bearer || 'host',
+                subaccount_code: paymentRecord.metadata?.subaccountCode || null,
+                status: 'settled'
+              }).catch(() => {});
+            }
           }
         }
       }
@@ -3226,7 +3339,7 @@ app.post('/api/webhooks/paystack', async (req, res) => {
             refunded_at: new Date().toISOString()
           })
           .eq('reference', reference)
-          .select('id')
+          .select('id, reference')
           .single();
 
         if (payment) {
@@ -3234,7 +3347,20 @@ app.post('/api/webhooks/paystack', async (req, res) => {
             .from('access_grants')
             .update({ is_revoked: true })
             .eq('payment_id', payment.id);
+
+          await supabase
+            .from('tickets')
+            .update({ status: 'refunded', join_token: null })
+            .eq('reference', reference);
         }
+      }
+    } else if (eventType === 'subscription.disable' || eventType === 'subscription.not_renew') {
+      const subCode = data.subscription_code;
+      if (supabase && subCode) {
+        await supabase
+          .from('subscriptions')
+          .update({ status: 'cancelled' })
+          .eq('paystack_subscription_code', subCode);
       }
     }
 
@@ -4296,6 +4422,3297 @@ app.post('/api/notifications/mark-all-read', async (req, res) => {
   const list = getOrInitNotifs(userId);
   list.forEach(n => { n.is_read = true; });
   res.json({ success: true });
+});
+
+// ============================================================================
+// E1: SHARE LINKS, EVENTS, PUBLIC OG PAGES & GUEST JOIN (SUBSCRIBE-ONLY)
+// ============================================================================
+
+const RESERVED_SLUGS = new Set([
+  'login', 'signup', 'admin', 'e', 's', 'api', 'dashboard',
+  'host-dashboard', 'student-dashboard', 'checkout', 'checkout-callback',
+  'course', 'cohort', 'meet', 'room', 'replay', 'receipt', 'ticket',
+  'checkin', 'lobby', 'privacy', 'terms', 'refund', 'health',
+  'uploads', 'css', 'js', 'assets', 'static'
+]);
+
+const guestJoinLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many guest join attempts. Please wait a few minutes.' }
+});
+
+// In-memory fallback stores for local testing when Supabase is not configured
+const memoryEventsStore = new Map();
+const memoryShareLinksStore = new Map(); // slug -> linkObj
+const memoryGuestsStore = new Map(); // guestToken -> guestObj
+
+function generateShortSlug(length = 8) {
+  let slug = '';
+  do {
+    slug = crypto.randomBytes(8).toString('base64url').replace(/[^a-zA-Z0-9]/g, '').slice(0, length);
+  } while (slug.length < length || RESERVED_SLUGS.has(slug.toLowerCase()));
+  return slug;
+}
+
+function hashPasscode(passcode) {
+  if (!passcode) return null;
+  return crypto.createHash('sha256').update(String(passcode).trim()).digest('hex');
+}
+
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function ensureShareLink(targetType, targetId, createdBy = null) {
+  if (!targetType || !targetId) throw new Error('targetType and targetId are required');
+
+  if (supabase) {
+    const { data: existing } = await supabase
+      .from('share_links')
+      .select('*')
+      .eq('target_type', targetType)
+      .eq('target_id', String(targetId))
+      .maybeSingle();
+
+    if (existing) return existing;
+
+    const slug = generateShortSlug(8);
+    const { data: inserted, error } = await supabase
+      .from('share_links')
+      .insert({
+        slug,
+        target_type: targetType,
+        target_id: String(targetId),
+        active: true,
+        created_by: createdBy || null
+      })
+      .select('*')
+      .single();
+
+    if (!error && inserted) return inserted;
+    if (error) console.warn('share_links insert notice:', error.message);
+  }
+
+  // Fallback memory store
+  for (const link of memoryShareLinksStore.values()) {
+    if (link.target_type === targetType && link.target_id === String(targetId)) {
+      return link;
+    }
+  }
+  const slug = generateShortSlug(8);
+  const linkObj = {
+    id: `link-${Date.now()}`,
+    slug,
+    target_type: targetType,
+    target_id: String(targetId),
+    active: true,
+    created_by: createdBy || null,
+    created_at: new Date().toISOString()
+  };
+  memoryShareLinksStore.set(slug, linkObj);
+  return linkObj;
+}
+
+async function findShareLinkBySlug(slug) {
+  if (!slug) return null;
+  if (supabase) {
+    const { data } = await supabase
+      .from('share_links')
+      .select('*')
+      .eq('slug', slug)
+      .maybeSingle();
+    if (data) return data;
+  }
+  return memoryShareLinksStore.get(slug) || null;
+}
+
+async function findEventById(eventId) {
+  if (!eventId) return null;
+  if (supabase) {
+    const { data } = await supabase
+      .from('events')
+      .select('*, profiles:host_id(id, full_name, avatar_url, tagline, bio)')
+      .eq('id', eventId)
+      .maybeSingle();
+    if (data) return data;
+  }
+  return memoryEventsStore.get(eventId) || null;
+}
+
+async function issueGuestLiveKitToken({ roomName, identity, displayName, canPublish = false, canPublishData = true }) {
+  if (!livekitApiKey || !livekitApiSecret) {
+    return null;
+  }
+  const at = new AccessToken(livekitApiKey, livekitApiSecret, {
+    identity,
+    name: displayName,
+    ttl: '2h'
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: roomName,
+    canPublish: Boolean(canPublish),
+    canPublishData: Boolean(canPublishData),
+    canSubscribe: true,
+    roomAdmin: false
+  });
+  return at.toJwt();
+}
+
+function sanitizeEventForPublic(ev, slug = null) {
+  if (!ev) return null;
+  const { passcode_hash, ...safe } = ev;
+  return {
+    ...safe,
+    has_passcode: Boolean(passcode_hash),
+    slug: slug || ev.slug || null
+  };
+}
+
+// 1. Share Links API
+app.post('/api/links/generate', async (req, res) => {
+  try {
+    const { targetType, targetId, userId } = req.body || {};
+    if (!targetType || !targetId) {
+      return res.status(400).json({ error: 'targetType and targetId are required' });
+    }
+    const link = await ensureShareLink(targetType, targetId, userId || null);
+    const prefix = targetType === 'event' ? '/e/' : '/s/';
+    res.json({
+      link,
+      slug: link.slug,
+      url: `${req.protocol}://${req.get('host')}${prefix}${link.slug}`,
+      path: `${prefix}${link.slug}`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to generate share link' });
+  }
+});
+
+app.get('/api/links/resolve/:slug', async (req, res) => {
+  try {
+    const link = await findShareLinkBySlug(req.params.slug);
+    if (!link || !link.active) {
+      return res.status(404).json({ error: 'Share link not found or disabled' });
+    }
+    res.json({ link });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/links/:slug/regenerate', async (req, res) => {
+  try {
+    const { slug } = req.params;
+    const { userId } = req.body || {};
+    const existing = await findShareLinkBySlug(slug);
+    if (!existing) return res.status(404).json({ error: 'Share link not found' });
+    if (existing.created_by && userId && existing.created_by !== userId) {
+      return res.status(403).json({ error: 'Not authorized to regenerate this link' });
+    }
+
+    const newSlug = generateShortSlug(8);
+    if (supabase && existing.id && !String(existing.id).startsWith('link-')) {
+      const { data: updated, error } = await supabase
+        .from('share_links')
+        .update({ slug: newSlug, updated_at: new Date().toISOString() })
+        .eq('id', existing.id)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      const prefix = updated.target_type === 'event' ? '/e/' : '/s/';
+      return res.json({ link: updated, slug: newSlug, path: `${prefix}${newSlug}` });
+    }
+
+    memoryShareLinksStore.delete(slug);
+    const updated = { ...existing, slug: newSlug, updated_at: new Date().toISOString() };
+    memoryShareLinksStore.set(newSlug, updated);
+    const prefix = updated.target_type === 'event' ? '/e/' : '/s/';
+    res.json({ link: updated, slug: newSlug, path: `${prefix}${newSlug}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/links/:slug/toggle', async (req, res) => {
+  try {
+    const { slug } = req.params;
+    const { userId, active } = req.body || {};
+    const existing = await findShareLinkBySlug(slug);
+    if (!existing) return res.status(404).json({ error: 'Share link not found' });
+    if (existing.created_by && userId && existing.created_by !== userId) {
+      return res.status(403).json({ error: 'Not authorized to update this link' });
+    }
+
+    const nextActive = typeof active === 'boolean' ? active : !existing.active;
+    if (supabase && existing.id && !String(existing.id).startsWith('link-')) {
+      const { data: updated, error } = await supabase
+        .from('share_links')
+        .update({ active: nextActive, updated_at: new Date().toISOString() })
+        .eq('id', existing.id)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ link: updated });
+    }
+
+    existing.active = nextActive;
+    memoryShareLinksStore.set(slug, existing);
+    res.json({ link: existing });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/links/my/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('share_links')
+        .select('*')
+        .eq('created_by', userId)
+        .order('created_at', { ascending: false });
+      if (!error) return res.json({ links: data || [] });
+    }
+    const links = Array.from(memoryShareLinksStore.values()).filter(l => l.created_by === userId);
+    res.json({ links });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Events & Instant Meeting API
+app.post('/api/events/create', async (req, res) => {
+  try {
+    const {
+      hostId,
+      eventType = 'free_online',
+      title,
+      description = '',
+      coverImageUrl = null,
+      startsAt,
+      endsAt = null,
+      timezone = 'UTC',
+      venueName = null,
+      venueAddress = null,
+      mapUrl = null,
+      waitingRoom = false,
+      passcode = null,
+      guestChatEnabled = true,
+      maxAttendees = 100,
+      recordEnabled = true
+    } = req.body || {};
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'Event title is required' });
+    }
+
+    const roomName = `evt-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+    const payload = {
+      host_id: hostId || null,
+      event_type: eventType,
+      title: String(title).trim(),
+      description: String(description || ''),
+      cover_image_url: coverImageUrl || null,
+      starts_at: startsAt || new Date().toISOString(),
+      ends_at: endsAt || null,
+      timezone,
+      venue_name: venueName || null,
+      venue_address: venueAddress || null,
+      map_url: mapUrl || null,
+      livekit_room_name: roomName,
+      is_instant: eventType === 'instant_meeting',
+      waiting_room: Boolean(waitingRoom),
+      is_locked: false,
+      passcode_hash: passcode ? hashPasscode(passcode) : null,
+      guest_chat_enabled: guestChatEnabled !== false,
+      max_attendees: Math.max(1, parseInt(maxAttendees, 10) || 100),
+      record_enabled: recordEnabled !== false,
+      status: 'published'
+    };
+
+    let createdEvent = null;
+    if (supabase) {
+      const { data, error } = await supabase.from('events').insert(payload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      createdEvent = data;
+    } else {
+      const id = crypto.randomUUID();
+      createdEvent = { id, ...payload, created_at: new Date().toISOString() };
+      memoryEventsStore.set(id, createdEvent);
+    }
+
+    const link = await ensureShareLink('event', createdEvent.id, hostId || null);
+    const sharePath = `/e/${link.slug}`;
+    res.status(201).json({
+      event: sanitizeEventForPublic(createdEvent, link.slug),
+      shareLink: link,
+      sharePath,
+      shareUrl: `${req.protocol}://${req.get('host')}${sharePath}`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to create event' });
+  }
+});
+
+app.post('/api/events/instant', async (req, res) => {
+  try {
+    const { hostId, title, waitingRoom = false, passcode = null } = req.body || {};
+    const roomName = `instant-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+    const payload = {
+      host_id: hostId || null,
+      event_type: 'instant_meeting',
+      title: (title && String(title).trim()) || 'Instant Live Meeting',
+      description: 'Live meeting room on Rimostage. Join directly with your name.',
+      starts_at: new Date().toISOString(),
+      timezone: 'UTC',
+      livekit_room_name: roomName,
+      is_instant: true,
+      waiting_room: Boolean(waitingRoom),
+      is_locked: false,
+      passcode_hash: passcode ? hashPasscode(passcode) : null,
+      guest_chat_enabled: true,
+      max_attendees: 100,
+      record_enabled: true,
+      status: 'live'
+    };
+
+    let createdEvent = null;
+    if (supabase) {
+      const { data, error } = await supabase.from('events').insert(payload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      createdEvent = data;
+    } else {
+      const id = crypto.randomUUID();
+      createdEvent = { id, ...payload, created_at: new Date().toISOString() };
+      memoryEventsStore.set(id, createdEvent);
+    }
+
+    const link = await ensureShareLink('event', createdEvent.id, hostId || null);
+    const sharePath = `/e/${link.slug}`;
+    res.status(201).json({
+      event: sanitizeEventForPublic(createdEvent, link.slug),
+      shareLink: link,
+      sharePath,
+      shareUrl: `${req.protocol}://${req.get('host')}${sharePath}`,
+      hostRoomUrl: `/room.html?eventId=${encodeURIComponent(createdEvent.id)}&room=${encodeURIComponent(roomName)}&host=true`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to start instant meeting' });
+  }
+});
+
+app.get('/api/events/by-slug/:slug', async (req, res) => {
+  try {
+    const link = await findShareLinkBySlug(req.params.slug);
+    if (!link || !link.active || link.target_type !== 'event') {
+      return res.status(404).json({ error: 'Event link not found or has been disabled.' });
+    }
+    const event = await findEventById(link.target_id);
+    if (!event || event.status === 'cancelled') {
+      return res.status(404).json({ error: 'This event is no longer available.' });
+    }
+    res.json({
+      event: sanitizeEventForPublic(event, link.slug),
+      shareLink: { slug: link.slug, active: link.active }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/events/host/:hostId', async (req, res) => {
+  try {
+    const { hostId } = req.params;
+    let events = [];
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('events')
+        .select('*')
+        .eq('host_id', hostId)
+        .order('created_at', { ascending: false });
+      if (!error) events = data || [];
+    } else {
+      events = Array.from(memoryEventsStore.values()).filter(e => e.host_id === hostId);
+    }
+
+    const enriched = await Promise.all(events.map(async (ev) => {
+      const link = await ensureShareLink('event', ev.id, hostId);
+      return {
+        ...sanitizeEventForPublic(ev, link.slug),
+        share_active: link.active,
+        share_path: `/e/${link.slug}`
+      };
+    }));
+
+    res.json({ events: enriched });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/:id/controls', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { hostId, waitingRoom, isLocked, guestChatEnabled, maxAttendees, passcode } = req.body || {};
+    const existing = await findEventById(id);
+    if (!existing) return res.status(404).json({ error: 'Event not found' });
+    if (existing.host_id && hostId && existing.host_id !== hostId) {
+      return res.status(403).json({ error: 'Only the host can update room controls' });
+    }
+
+    const updates = { updated_at: new Date().toISOString() };
+    if (typeof waitingRoom === 'boolean') updates.waiting_room = waitingRoom;
+    if (typeof isLocked === 'boolean') updates.is_locked = isLocked;
+    if (typeof guestChatEnabled === 'boolean') updates.guest_chat_enabled = guestChatEnabled;
+    if (maxAttendees !== undefined) updates.max_attendees = Math.max(1, parseInt(maxAttendees, 10) || 100);
+    if (passcode !== undefined) updates.passcode_hash = passcode ? hashPasscode(passcode) : null;
+
+    if (supabase) {
+      const { data, error } = await supabase.from('events').update(updates).eq('id', id).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ event: sanitizeEventForPublic(data) });
+    }
+
+    const updated = { ...existing, ...updates };
+    memoryEventsStore.set(id, updated);
+    res.json({ event: sanitizeEventForPublic(updated) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/events/:id/guests', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('guests')
+        .select('id, event_id, display_name, email, status, can_publish, joined_at')
+        .eq('event_id', id)
+        .order('joined_at', { ascending: false });
+      if (!error) return res.json({ guests: data || [] });
+    }
+    const guests = Array.from(memoryGuestsStore.values())
+      .filter(g => g.event_id === id)
+      .map(({ guest_token, ip_hash, ...safe }) => safe);
+    res.json({ guests });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/events/:id/ics', async (req, res) => {
+  try {
+    const ev = await findEventById(req.params.id);
+    if (!ev) return res.status(404).send('Event not found');
+
+    const start = new Date(ev.starts_at || Date.now());
+    const end = ev.ends_at ? new Date(ev.ends_at) : new Date(start.getTime() + 60 * 60 * 1000);
+    const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    const location = ev.venue_address || ev.venue_name || `${req.protocol}://${req.get('host')}`;
+
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Rimostage//Events//EN',
+      'BEGIN:VEVENT',
+      `UID:${ev.id}@rimostage.com`,
+      `DTSTAMP:${fmt(new Date())}`,
+      `DTSTART:${fmt(start)}`,
+      `DTEND:${fmt(end)}`,
+      `SUMMARY:${(ev.title || 'Rimostage Event').replace(/\r?\n/g, ' ')}`,
+      `DESCRIPTION:${(ev.description || '').replace(/\r?\n/g, '\\n')}`,
+      `LOCATION:${String(location).replace(/\r?\n/g, ' ')}`,
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\r\n');
+
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="rimostage-event-${ev.id.slice(0, 8)}.ics"`);
+    res.send(ics);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 3. Guest Join & Subscribe-Only LiveKit Tokens
+app.post('/api/guests/join', guestJoinLimiter, async (req, res) => {
+  try {
+    const { slug, eventId, displayName, email = null, passcode = '', website = '' } = req.body || {};
+
+    // Bot honeypot check
+    if (website && String(website).trim().length > 0) {
+      return res.status(400).json({ error: 'Invalid submission.' });
+    }
+
+    if (!displayName || String(displayName).trim().length < 2) {
+      return res.status(400).json({ error: 'Please enter a display name (at least 2 characters).' });
+    }
+
+    let resolvedEvent = null;
+    if (slug) {
+      const link = await findShareLinkBySlug(slug);
+      if (!link || !link.active || link.target_type !== 'event') {
+        return res.status(404).json({ error: 'This invite link is invalid or has been disabled.' });
+      }
+      resolvedEvent = await findEventById(link.target_id);
+    } else if (eventId) {
+      resolvedEvent = await findEventById(eventId);
+    }
+
+    if (!resolvedEvent || resolvedEvent.status === 'cancelled') {
+      return res.status(404).json({ error: 'Event not found or cancelled.' });
+    }
+
+    // Only free online / instant meetings allow guest join without ticket/account
+    if (!['free_online', 'instant_meeting'].includes(resolvedEvent.event_type)) {
+      return res.status(403).json({ error: 'This event requires a ticket or account to join.' });
+    }
+
+    if (resolvedEvent.is_locked) {
+      return res.status(423).json({ error: 'This room has been locked by the host.' });
+    }
+
+    if (resolvedEvent.passcode_hash) {
+      if (!passcode || hashPasscode(passcode) !== resolvedEvent.passcode_hash) {
+        return res.status(401).json({ error: 'Incorrect event passcode.', code: 'PASSCODE_REQUIRED' });
+      }
+    }
+
+    // Check max attendees
+    let currentGuestCount = 0;
+    if (supabase) {
+      const { count } = await supabase
+        .from('guests')
+        .select('*', { count: 'exact', head: true })
+        .eq('event_id', resolvedEvent.id)
+        .in('status', ['admitted', 'promoted']);
+      currentGuestCount = count || 0;
+    } else {
+      currentGuestCount = Array.from(memoryGuestsStore.values())
+        .filter(g => g.event_id === resolvedEvent.id && ['admitted', 'promoted'].includes(g.status)).length;
+    }
+
+    if (resolvedEvent.max_attendees && currentGuestCount >= resolvedEvent.max_attendees) {
+      return res.status(429).json({ error: 'This event has reached its maximum attendee capacity.' });
+    }
+
+    const guestToken = crypto.randomBytes(24).toString('hex');
+    const cleanName = String(displayName).trim().slice(0, 60);
+    const ipHash = crypto.createHash('sha256').update(req.ip || 'unknown').digest('hex').slice(0, 16);
+    const status = resolvedEvent.waiting_room ? 'waiting' : 'admitted';
+
+    const guestRecord = {
+      event_id: resolvedEvent.id,
+      display_name: cleanName,
+      email: email ? String(email).trim().slice(0, 120) : null,
+      guest_token: guestToken,
+      status,
+      can_publish: false,
+      ip_hash: ipHash
+    };
+
+    let savedGuest = null;
+    if (supabase) {
+      const { data, error } = await supabase.from('guests').insert(guestRecord).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      savedGuest = data;
+    } else {
+      savedGuest = { id: crypto.randomUUID(), ...guestRecord, joined_at: new Date().toISOString() };
+      memoryGuestsStore.set(guestToken, savedGuest);
+    }
+
+    if (status === 'waiting') {
+      return res.json({
+        status: 'waiting',
+        guestId: savedGuest.id,
+        guestToken,
+        event: sanitizeEventForPublic(resolvedEvent, slug),
+        message: 'You are in the waiting room. The host will admit you shortly.'
+      });
+    }
+
+    const lkIdentity = `guest_${savedGuest.id}`;
+    const livekitToken = await issueGuestLiveKitToken({
+      roomName: resolvedEvent.livekit_room_name,
+      identity: lkIdentity,
+      displayName: cleanName,
+      canPublish: false,
+      canPublishData: resolvedEvent.guest_chat_enabled !== false
+    });
+
+    res.json({
+      status: 'admitted',
+      guestId: savedGuest.id,
+      guestToken,
+      identity: lkIdentity,
+      displayName: cleanName,
+      canPublish: false,
+      guestChatEnabled: resolvedEvent.guest_chat_enabled !== false,
+      livekitToken,
+      livekitUrl,
+      roomName: resolvedEvent.livekit_room_name,
+      event: sanitizeEventForPublic(resolvedEvent, slug)
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to join as guest' });
+  }
+});
+
+app.get('/api/guests/status/:guestToken', async (req, res) => {
+  try {
+    const { guestToken } = req.params;
+    let guest = null;
+    if (supabase) {
+      const { data } = await supabase.from('guests').select('*').eq('guest_token', guestToken).maybeSingle();
+      guest = data;
+    } else {
+      guest = memoryGuestsStore.get(guestToken) || null;
+    }
+
+    if (!guest) return res.status(404).json({ error: 'Guest session not found' });
+    if (guest.status === 'removed') return res.status(403).json({ status: 'removed', error: 'You were removed from this room.' });
+    if (guest.status === 'waiting') return res.json({ status: 'waiting' });
+
+    const ev = await findEventById(guest.event_id);
+    if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+    const lkIdentity = `guest_${guest.id}`;
+    const livekitToken = await issueGuestLiveKitToken({
+      roomName: ev.livekit_room_name,
+      identity: lkIdentity,
+      displayName: guest.display_name,
+      canPublish: Boolean(guest.can_publish),
+      canPublishData: ev.guest_chat_enabled !== false
+    });
+
+    res.json({
+      status: guest.status,
+      guestId: guest.id,
+      identity: lkIdentity,
+      displayName: guest.display_name,
+      canPublish: Boolean(guest.can_publish),
+      guestChatEnabled: ev.guest_chat_enabled !== false,
+      livekitToken,
+      livekitUrl,
+      roomName: ev.livekit_room_name,
+      event: sanitizeEventForPublic(ev)
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/guests/:guestId/admit', async (req, res) => {
+  try {
+    const { guestId } = req.params;
+    const { action = 'admit' } = req.body || {};
+    const nextStatus = action === 'deny' ? 'removed' : 'admitted';
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('guests')
+        .update({ status: nextStatus })
+        .eq('id', guestId)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ guest: data });
+    }
+
+    for (const [tok, g] of memoryGuestsStore.entries()) {
+      if (g.id === guestId) {
+        g.status = nextStatus;
+        memoryGuestsStore.set(tok, g);
+        return res.json({ guest: g });
+      }
+    }
+    res.status(404).json({ error: 'Guest not found' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/guests/:guestId/promote', async (req, res) => {
+  try {
+    const { guestId } = req.params;
+    const { canPublish = true } = req.body || {};
+    let updatedGuest = null;
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('guests')
+        .update({ can_publish: Boolean(canPublish), status: canPublish ? 'promoted' : 'admitted' })
+        .eq('id', guestId)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      updatedGuest = data;
+    } else {
+      for (const [tok, g] of memoryGuestsStore.entries()) {
+        if (g.id === guestId) {
+          g.can_publish = Boolean(canPublish);
+          g.status = canPublish ? 'promoted' : 'admitted';
+          memoryGuestsStore.set(tok, g);
+          updatedGuest = g;
+          break;
+        }
+      }
+    }
+
+    if (!updatedGuest) return res.status(404).json({ error: 'Guest not found' });
+
+    const ev = await findEventById(updatedGuest.event_id);
+    if (livekitRoomService && ev?.livekit_room_name) {
+      try {
+        await livekitRoomService.updateParticipant(ev.livekit_room_name, `guest_${updatedGuest.id}`, undefined, {
+          canPublish: Boolean(canPublish),
+          canSubscribe: true,
+          canPublishData: true
+        });
+      } catch (lkErr) {
+        console.warn('LiveKit updateParticipant notice:', lkErr.message);
+      }
+    }
+
+    res.json({ guest: updatedGuest });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Public Share Routes with Open Graph Meta Tags
+app.get('/e/:slug', async (req, res) => {
+  try {
+    const { slug } = req.params;
+    const link = await findShareLinkBySlug(slug);
+    const eventHtmlPath = path.join(__dirname, 'public', 'event.html');
+    let html = fs.readFileSync(eventHtmlPath, 'utf8');
+
+    if (link && link.active && link.target_type === 'event') {
+      const ev = await findEventById(link.target_id);
+      if (ev && ev.status !== 'cancelled') {
+        const title = escapeHtmlAttr(`${ev.title} — Rimostage`);
+        const desc = escapeHtmlAttr((ev.description || 'Join this live event on Rimostage.').slice(0, 180));
+        const img = escapeHtmlAttr(ev.cover_image_url || `${req.protocol}://${req.get('host')}/logo.png`);
+        const url = escapeHtmlAttr(`${req.protocol}://${req.get('host')}/e/${slug}`);
+
+        const ogTags = `
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="${title}">
+  <meta property="og:description" content="${desc}">
+  <meta property="og:image" content="${img}">
+  <meta property="og:url" content="${url}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${title}">
+  <meta name="twitter:description" content="${desc}">
+  <meta name="twitter:image" content="${img}">`;
+
+        html = html.replace('<title>Event — Rimostage</title>', `<title>${title}</title>${ogTags}`);
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(html);
+  } catch (err) {
+    console.error('Error serving /e/:slug:', err);
+    res.sendFile(path.join(__dirname, 'public', 'event.html'));
+  }
+});
+
+app.get('/s/:slug', async (req, res) => {
+  try {
+    const link = await findShareLinkBySlug(req.params.slug);
+    if (!link || !link.active) {
+      return res.status(404).sendFile(path.join(__dirname, 'public', 'event.html'));
+    }
+    const id = encodeURIComponent(link.target_id);
+    switch (link.target_type) {
+      case 'event':
+        return res.redirect(`/e/${link.slug}`);
+      case 'session':
+        return res.redirect(`/meet.html?id=${id}`);
+      case 'course':
+        return res.redirect(`/course.html?id=${id}`);
+      case 'cohort':
+        return res.redirect(`/cohort.html?id=${id}`);
+      case 'replay':
+        return res.redirect(`/replay.html?recordingId=${id}`);
+      case 'ticket':
+        return res.redirect(`/ticket.html?code=${id}`);
+      default:
+        return res.redirect('/');
+    }
+  } catch (err) {
+    res.redirect('/');
+  }
+});
+
+// ============================================================================
+// E2: TICKETING, GUEST CHECKOUT, QR TICKETS, WAITLIST & CHECK-IN SCANNER
+// ============================================================================
+
+const memoryTiersStore = new Map(); // eventId -> [tier]
+const memoryTicketsE2Store = new Map(); // ticketCode -> ticketObj
+const memoryWaitlistStore = new Map(); // eventId -> [waitlistEntry]
+
+const QR_SIGNING_SECRET = process.env.QR_SIGNING_SECRET || process.env.PAYSTACK_SECRET_KEY || 'rimostage-qr-dev-secret';
+
+function signTicketQr({ ticketCode, eventId, qrVersion = 1 }) {
+  const payload = `${ticketCode}:${eventId}:${qrVersion}`;
+  const sig = crypto.createHmac('sha256', QR_SIGNING_SECRET).update(payload).digest('hex').slice(0, 16);
+  return `RIMO1.${ticketCode}.${eventId}.${qrVersion}.${sig}`;
+}
+
+function verifyTicketQr(rawQr) {
+  const str = String(rawQr || '').trim();
+  if (!str.startsWith('RIMO1.')) return { isSignedFormat: false };
+  const parts = str.split('.');
+  if (parts.length !== 5) return { isSignedFormat: true, valid: false, error: 'Malformed QR payload' };
+  const [, ticketCode, eventId, qrVersionStr, sig] = parts;
+  const qrVersion = parseInt(qrVersionStr, 10) || 1;
+  const expected = crypto.createHmac('sha256', QR_SIGNING_SECRET).update(`${ticketCode}:${eventId}:${qrVersion}`).digest('hex').slice(0, 16);
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  const valid = sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+  return { isSignedFormat: true, valid, ticketCode, eventId, qrVersion, error: valid ? null : 'Invalid QR signature' };
+}
+
+async function sendEmailWithRetry(opts, maxRetries = 2) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await sendEmail(opts);
+      if (res && !res.error) return res;
+    } catch (e) {
+      if (attempt === maxRetries) throw e;
+    }
+    await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+  }
+}
+
+function buildTicketEmailHtml({ ticket, event, ticketUrl, joinUrl }) {
+  const startStr = event?.starts_at ? new Date(event.starts_at).toUTCString() : 'Scheduled';
+  const venueBlock = (event?.venue_name || event?.venue_address)
+    ? `<p style="margin:6px 0;"><strong>Venue:</strong> ${escapeHtmlAttr([event.venue_name, event.venue_address].filter(Boolean).join(' - '))}</p>`
+    : '';
+  const joinBlock = joinUrl
+    ? `<p style="margin:14px 0;"><a href="${escapeHtmlAttr(joinUrl)}" style="display:inline-block;background:#0f2b5c;color:#ffffff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold;">Join Online Event</a></p>`
+    : '';
+
+  return `
+    <div style="font-family:Nunito,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff;color:#050d21;">
+      <h2 style="margin:0 0 8px 0;color:#0f2b5c;">Your Rimostage Ticket</h2>
+      <p style="margin:0 0 14px 0;color:#475569;">Hi ${escapeHtmlAttr(ticket.buyer_name || 'Guest')}, your ticket for <strong>${escapeHtmlAttr(ticket.item_title)}</strong> is confirmed.</p>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-bottom:14px;">
+        <p style="margin:4px 0;"><strong>Ticket Code:</strong> ${escapeHtmlAttr(ticket.ticket_code)}</p>
+        <p style="margin:4px 0;"><strong>Tier:</strong> ${escapeHtmlAttr(ticket.tier_name || 'General')}</p>
+        <p style="margin:4px 0;"><strong>Date:</strong> ${escapeHtmlAttr(startStr)}</p>
+        ${venueBlock}
+      </div>
+      <p style="margin:12px 0;"><a href="${escapeHtmlAttr(ticketUrl)}" style="display:inline-block;background:#2563eb;color:#ffffff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold;">View Ticket &amp; QR Code</a></p>
+      ${joinBlock}
+      <p style="font-size:12px;color:#64748b;margin-top:18px;">Present your QR code at check-in or use your private online join link.</p>
+    </div>
+  `;
+}
+
+async function notifyWaitlistForEvent(eventId, tierId = null, baseUrl = `http://localhost:${PORT}`) {
+  try {
+    const ev = await findEventById(eventId);
+    if (!ev) return;
+    let entries = [];
+    if (supabase) {
+      let q = supabase.from('waitlist').select('*').eq('event_id', eventId).is('notified_at', null);
+      if (tierId) q = q.eq('tier_id', tierId);
+      const { data } = await q.limit(20);
+      entries = data || [];
+    } else {
+      entries = (memoryWaitlistStore.get(eventId) || []).filter(w => !w.notified_at && (!tierId || w.tier_id === tierId));
+    }
+
+    if (entries.length === 0) return;
+    const link = await ensureShareLink('event', eventId, ev.host_id);
+    const eventUrl = `${baseUrl}/e/${link.slug}`;
+
+    for (const entry of entries) {
+      await sendEmail({
+        to: entry.email,
+        subject: `Tickets Available: ${ev.title}`,
+        templateName: 'waitlist_available',
+        referenceId: `${eventId}_${entry.id}`,
+        html: `<p>Hi ${escapeHtmlAttr(entry.name)},</p><p>A ticket spot just opened up for <strong>${escapeHtmlAttr(ev.title)}</strong>!</p><p><a href="${escapeHtmlAttr(eventUrl)}">Grab your ticket now</a></p>`
+      }).catch(() => {});
+
+      if (supabase) {
+        await supabase.from('waitlist').update({ notified_at: new Date().toISOString() }).eq('id', entry.id);
+      } else {
+        entry.notified_at = new Date().toISOString();
+      }
+    }
+  } catch (err) {
+    console.warn('Waitlist notification notice:', err.message);
+  }
+}
+
+async function issueEventTicketsFromPayment({ reference, metadata, totalAmountKobo, baseUrl }) {
+  const { eventId, tierId, quantity = 1, buyerName, buyerEmail, answers = {} } = metadata || {};
+  if (!eventId || !tierId || !buyerEmail) {
+    throw new Error('Missing ticket metadata');
+  }
+
+  // Idempotency check
+  if (supabase) {
+    const { data: existing } = await supabase.from('tickets').select('*').eq('reference', reference);
+    if (existing && existing.length > 0) {
+      return existing;
+    }
+  } else {
+    const memExisting = Array.from(memoryTicketsE2Store.values()).filter(t => t.reference === reference);
+    if (memExisting.length > 0) return memExisting;
+  }
+
+  const ev = await findEventById(eventId);
+  if (!ev) throw new Error('Event not found');
+
+  let tier = null;
+  if (supabase) {
+    const { data } = await supabase.from('ticket_tiers').select('*').eq('id', tierId).maybeSingle();
+    tier = data;
+  } else {
+    tier = (memoryTiersStore.get(eventId) || []).find(t => t.id === tierId);
+  }
+  if (!tier) throw new Error('Ticket tier not found');
+
+  const qty = Math.max(1, Math.min(tier.per_person_limit || 10, parseInt(quantity, 10) || 1));
+  const isOnlineCapable = ['paid_online', 'hybrid', 'free_online', 'instant_meeting'].includes(ev.event_type);
+
+  // Record registration answers
+  if (supabase) {
+    await supabase.from('registrations').insert({
+      event_id: eventId,
+      tier_id: tierId,
+      buyer_name: buyerName,
+      buyer_email: buyerEmail,
+      answers: answers || {},
+      reference
+    });
+  }
+
+  const issued = [];
+  for (let i = 0; i < qty; i++) {
+    const ticketCode = `RIMO-TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const qrVersion = 1;
+    const qrCode = signTicketQr({ ticketCode, eventId, qrVersion });
+    const viewToken = crypto.randomBytes(24).toString('hex');
+    const joinToken = isOnlineCapable ? crypto.randomBytes(24).toString('hex') : null;
+    const ticketPayload = {
+      ticket_code: ticketCode,
+      user_id: null,
+      buyer_name: buyerName,
+      buyer_email: buyerEmail,
+      item_type: 'event_ticket',
+      item_id: eventId,
+      item_title: ev.title,
+      event_format: ev.event_type,
+      venue_address: ev.venue_address || ev.venue_name || null,
+      scheduled_at: ev.starts_at,
+      quantity: 1,
+      amount_kobo: Math.round((totalAmountKobo || 0) / qty),
+      reference,
+      status: 'valid',
+      event_id: eventId,
+      tier_id: tierId,
+      tier_name: tier.name,
+      qr_code: qrCode,
+      qr_version: qrVersion,
+      view_token: viewToken,
+      join_token: joinToken
+    };
+
+    if (supabase) {
+      const { data: inserted, error } = await supabase.from('tickets').insert(ticketPayload).select('*').single();
+      if (error) throw new Error(error.message);
+      issued.push(inserted);
+    } else {
+      const tObj = { id: crypto.randomUUID(), ...ticketPayload, created_at: new Date().toISOString() };
+      memoryTicketsE2Store.set(ticketCode, tObj);
+      issued.push(tObj);
+    }
+  }
+
+  // Mark reservation completed and increment tier quantity_sold
+  if (supabase) {
+    await supabase.from('ticket_reservations').update({ status: 'completed' }).eq('reference', reference);
+    await supabase.from('ticket_tiers').update({ quantity_sold: (tier.quantity_sold || 0) + qty }).eq('id', tierId);
+  } else {
+    tier.quantity_sold = (tier.quantity_sold || 0) + qty;
+  }
+
+  // Email tickets with retry; always viewable via view_token & find-by-email
+  for (const t of issued) {
+    const ticketUrl = `${baseUrl}/ticket.html?token=${encodeURIComponent(t.view_token || t.ticket_code)}`;
+    const joinUrl = t.join_token ? `${baseUrl}/ticket.html?token=${encodeURIComponent(t.view_token || t.ticket_code)}&join=1` : null;
+    await sendEmailWithRetry({
+      to: buyerEmail,
+      subject: `Your Ticket: ${ev.title} (${t.ticket_code})`,
+      templateName: 'event_ticket',
+      referenceId: t.ticket_code,
+      html: buildTicketEmailHtml({ ticket: t, event: ev, ticketUrl, joinUrl })
+    }).catch((err) => console.warn('Ticket email delivery warning:', err.message));
+  }
+
+  return issued;
+}
+
+// 1. Ticket Tiers & Custom Registration Questions
+app.post('/api/events/:eventId/tiers', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const { name, description = '', priceKobo = 0, quantity = 100, perPersonLimit = 5, saleStart = null, saleEnd = null, registrationQuestions = null } = req.body || {};
+
+    if (Array.isArray(registrationQuestions)) {
+      if (supabase) {
+        await supabase.from('events').update({ registration_questions: registrationQuestions }).eq('id', eventId);
+      } else {
+        const ev = memoryEventsStore.get(eventId);
+        if (ev) ev.registration_questions = registrationQuestions;
+      }
+    }
+
+    if (!name || !String(name).trim()) {
+      return res.json({ updatedQuestions: true });
+    }
+
+    const tierPayload = {
+      event_id: eventId,
+      name: String(name).trim(),
+      description: String(description || ''),
+      price_kobo: Math.max(0, parseInt(priceKobo, 10) || 0),
+      quantity: Math.max(1, parseInt(quantity, 10) || 100),
+      quantity_sold: 0,
+      per_person_limit: Math.max(1, parseInt(perPersonLimit, 10) || 5),
+      sale_start: saleStart || null,
+      sale_end: saleEnd || null,
+      is_active: true
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase.from('ticket_tiers').insert(tierPayload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ tier: data });
+    }
+
+    const tier = { id: crypto.randomUUID(), ...tierPayload, created_at: new Date().toISOString() };
+    const list = memoryTiersStore.get(eventId) || [];
+    list.push(tier);
+    memoryTiersStore.set(eventId, list);
+    res.status(201).json({ tier });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/events/:eventId/tiers', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const ev = await findEventById(eventId);
+    let tiers = [];
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('ticket_tiers')
+        .select('*')
+        .eq('event_id', eventId)
+        .eq('is_active', true)
+        .order('price_kobo', { ascending: true });
+      if (!error) tiers = data || [];
+    } else {
+      tiers = (memoryTiersStore.get(eventId) || []).filter(t => t.is_active);
+    }
+
+    res.json({
+      tiers: tiers.map(t => ({
+        ...t,
+        remaining: Math.max(0, (t.quantity || 0) - (t.quantity_sold || 0))
+      })),
+      registration_questions: ev?.registration_questions || []
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Guest Ticket Checkout (Atomic Inventory Reservation + Webhook-Only Paid Issuance)
+app.post('/api/tickets/checkout', paymentLimiter, async (req, res) => {
+  try {
+    const { eventId, tierId, quantity = 1, buyerName, buyerEmail, answers = {}, redirectUrl = null } = req.body || {};
+    if (!eventId || !tierId || !buyerName || !buyerEmail) {
+      return res.status(400).json({ error: 'Event, tier, buyer name, and email are required.' });
+    }
+
+    const ev = await findEventById(eventId);
+    if (!ev || ev.status === 'cancelled') return res.status(404).json({ error: 'Event not found.' });
+
+    const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    const reference = `rimo_tkt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const cleanEmail = String(buyerEmail).trim().toLowerCase();
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+
+    let unitPriceKobo = 0;
+    if (supabase) {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('reserve_ticket_tier', {
+        p_event_id: eventId,
+        p_tier_id: tierId,
+        p_buyer_email: cleanEmail,
+        p_quantity: qty,
+        p_reference: reference,
+        p_hold_minutes: 10
+      });
+      if (rpcErr) {
+        return res.status(500).json({ error: rpcErr.message });
+      }
+      if (!rpcRes?.ok) {
+        return res.status(rpcRes?.soldOut ? 409 : 400).json({ error: rpcRes?.error || 'Could not reserve tickets.', soldOut: Boolean(rpcRes?.soldOut) });
+      }
+      unitPriceKobo = parseInt(rpcRes.price_kobo, 10) || 0;
+    } else {
+      const tier = (memoryTiersStore.get(eventId) || []).find(t => t.id === tierId);
+      if (!tier || !tier.is_active) return res.status(404).json({ error: 'Ticket tier not found or inactive.' });
+      const remaining = (tier.quantity || 0) - (tier.quantity_sold || 0);
+      if (remaining < qty) return res.status(409).json({ error: remaining <= 0 ? 'Sold out! Join the waitlist.' : `Only ${remaining} ticket(s) remaining.`, soldOut: remaining <= 0 });
+      unitPriceKobo = parseInt(tier.price_kobo, 10) || 0;
+    }
+
+    // Server-side integer kobo calculation
+    const totalKobo = Math.max(0, unitPriceKobo) * qty;
+    const metadata = { kind: 'event_ticket', eventId, tierId, quantity: qty, buyerName: String(buyerName).trim(), buyerEmail: cleanEmail, answers };
+
+    if (totalKobo === 0) {
+      const tickets = await issueEventTicketsFromPayment({ reference, metadata, totalAmountKobo: 0, baseUrl });
+      return res.json({
+        free: true,
+        reference,
+        tickets,
+        ticketUrl: `${baseUrl}/ticket.html?token=${encodeURIComponent(tickets[0].view_token || tickets[0].ticket_code)}`
+      });
+    }
+
+    if (supabase) {
+      await supabase.from('payments').insert({
+        user_id: null,
+        item_type: 'event_ticket',
+        item_id: eventId,
+        amount: (totalKobo / 100).toFixed(2),
+        amount_kobo: totalKobo,
+        currency: 'NGN',
+        reference,
+        status: 'pending',
+        customer_email: cleanEmail,
+        metadata
+      });
+    }
+
+    const callbackUrl = redirectUrl || `${baseUrl}/ticket.html?verifyRef=${encodeURIComponent(reference)}`;
+
+    if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const psRes = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${paystackSecretKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: cleanEmail,
+          amount: totalKobo,
+          reference,
+          callback_url: callbackUrl,
+          metadata
+        })
+      });
+      const psData = await psRes.json();
+      if (!psRes.ok || !psData.status) {
+        if (supabase) await supabase.from('ticket_reservations').update({ status: 'released' }).eq('reference', reference);
+        return res.status(502).json({ error: psData.message || 'Paystack initialization failed' });
+      }
+      return res.json({
+        authorization_url: psData.data.authorization_url,
+        reference,
+        amount_kobo: totalKobo
+      });
+    }
+
+    // Without live Paystack key, return pending polling URL so webhook simulation can be tested
+    res.json({
+      pendingWebhook: true,
+      reference,
+      amount_kobo: totalKobo,
+      ticketUrl: callbackUrl
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Poll-only endpoint: NEVER issues tickets itself (webhook is source of truth)
+app.get('/api/tickets/by-reference/:reference', async (req, res) => {
+  try {
+    const { reference } = req.params;
+    if (supabase) {
+      const { data: tickets } = await supabase.from('tickets').select('*').eq('reference', reference);
+      if (tickets && tickets.length > 0) {
+        return res.json({ status: 'issued', tickets });
+      }
+      const { data: payment } = await supabase.from('payments').select('status').eq('reference', reference).maybeSingle();
+      return res.json({ status: payment?.status === 'failed' ? 'failed' : 'pending', tickets: [] });
+    }
+    const memTickets = Array.from(memoryTicketsE2Store.values()).filter(t => t.reference === reference);
+    res.json({ status: memTickets.length > 0 ? 'issued' : 'pending', tickets: memTickets });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Find My Ticket lookup by email
+app.post('/api/tickets/find-by-email', sensitiveLimiter, async (req, res) => {
+  try {
+    const { email, eventId = null } = req.body || {};
+    if (!email) return res.status(400).json({ error: 'Email is required' });
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (supabase) {
+      let q = supabase.from('tickets').select('ticket_code, view_token, item_title, tier_name, status, scheduled_at, event_id').ilike('buyer_email', cleanEmail).order('created_at', { ascending: false }).limit(20);
+      if (eventId) q = q.eq('event_id', eventId);
+      const { data } = await q;
+      return res.json({ tickets: data || [] });
+    }
+    const list = Array.from(memoryTicketsE2Store.values()).filter(t => String(t.buyer_email).toLowerCase() === cleanEmail);
+    res.json({ tickets: list });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 3. Ticket View (by unguessable view_token or ticket_code) & Online Private Join Link
+app.get('/api/tickets/by-code/:code', async (req, res) => {
+  try {
+    const code = req.params.code;
+    let ticket = null;
+    if (supabase) {
+      const { data } = await supabase
+        .from('tickets')
+        .select('*')
+        .or(`view_token.eq.${code},ticket_code.eq.${code}`)
+        .maybeSingle();
+      ticket = data;
+    } else {
+      for (const t of memoryTicketsE2Store.values()) {
+        if (t.view_token === code || t.ticket_code === code) {
+          ticket = t;
+          break;
+        }
+      }
+    }
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+    const event = ticket.event_id ? await findEventById(ticket.event_id) : null;
+    res.json({ ticket, event: sanitizeEventForPublic(event) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/tickets/join/:joinToken', async (req, res) => {
+  try {
+    const { joinToken } = req.params;
+    let ticket = null;
+    if (supabase) {
+      const { data } = await supabase.from('tickets').select('*').eq('join_token', joinToken).maybeSingle();
+      ticket = data;
+    } else {
+      for (const t of memoryTicketsE2Store.values()) {
+        if (t.join_token === joinToken) {
+          ticket = t;
+          break;
+        }
+      }
+    }
+    if (!ticket || ticket.status === 'refunded' || ticket.status === 'cancelled') {
+      return res.status(403).json({ error: 'This ticket join link is invalid or has been revoked.' });
+    }
+    const ev = await findEventById(ticket.event_id);
+    if (!ev || !ev.livekit_room_name) return res.status(404).json({ error: 'Event room not found' });
+
+    const identity = `guest_tkt_${ticket.ticket_code}`;
+    const livekitToken = await issueGuestLiveKitToken({
+      roomName: ev.livekit_room_name,
+      identity,
+      displayName: ticket.buyer_name || 'Ticket Holder',
+      canPublish: false,
+      canPublishData: ev.guest_chat_enabled !== false
+    });
+
+    res.json({
+      ticket,
+      event: sanitizeEventForPublic(ev),
+      identity,
+      displayName: ticket.buyer_name || 'Ticket Holder',
+      canPublish: false,
+      guestChatEnabled: ev.guest_chat_enabled !== false,
+      livekitToken,
+      livekitUrl,
+      roomName: ev.livekit_room_name
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Door-Staff Scan-Only Links & Hardened HMAC Check-In
+app.post('/api/events/:eventId/scanners', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const { staffName = 'Door Staff' } = req.body || {};
+    const token = crypto.randomBytes(20).toString('hex');
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('scanner_links')
+        .insert({ event_id: eventId, token, staff_name: String(staffName).trim(), active: true })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({
+        scanner: data,
+        scannerUrl: `${req.protocol}://${req.get('host')}/checkin.html?eventId=${encodeURIComponent(eventId)}&scannerToken=${encodeURIComponent(token)}`
+      });
+    }
+    res.status(201).json({ scanner: { event_id: eventId, token, staff_name: staffName }, scannerUrl: `/checkin.html?eventId=${encodeURIComponent(eventId)}&scannerToken=${encodeURIComponent(token)}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/scanners/verify/:token', async (req, res) => {
+  try {
+    if (!supabase) return res.json({ valid: true, staffName: 'Door Staff' });
+    const { data } = await supabase.from('scanner_links').select('*').eq('token', req.params.token).eq('active', true).maybeSingle();
+    if (!data) return res.status(403).json({ valid: false, error: 'Scanner link is invalid or disabled.' });
+    res.json({ valid: true, eventId: data.event_id, staffName: data.staff_name });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets/checkin', async (req, res) => {
+  try {
+    const { code, eventId = null, hostId = null, scannerToken = null } = req.body || {};
+    if (!code || !String(code).trim()) return res.status(400).json({ error: 'Ticket code or QR value is required' });
+    const cleanCode = String(code).trim();
+
+    if (scannerToken && supabase) {
+      const { data: sc } = await supabase.from('scanner_links').select('event_id, active').eq('token', scannerToken).maybeSingle();
+      if (!sc || !sc.active || (eventId && sc.event_id !== eventId)) {
+        return res.status(403).json({ error: 'Invalid or disabled door-staff scanner link.', resultCode: 'invalid' });
+      }
+    }
+
+    // Verify HMAC-signed QR payload if scanned
+    const qrCheck = verifyTicketQr(cleanCode);
+    let lookupTicketCode = cleanCode;
+    if (qrCheck.isSignedFormat) {
+      if (!qrCheck.valid) {
+        return res.status(400).json({ error: 'Invalid or forged QR code.', resultCode: 'invalid' });
+      }
+      if (eventId && qrCheck.eventId !== eventId) {
+        return res.status(403).json({ error: 'Wrong event: this ticket is for a different event.', resultCode: 'wrong_event' });
+      }
+      lookupTicketCode = qrCheck.ticketCode;
+    }
+
+    let ticket = null;
+    if (supabase) {
+      const { data } = await supabase.from('tickets').select('*').eq('ticket_code', lookupTicketCode).maybeSingle();
+      ticket = data;
+    } else {
+      ticket = memoryTicketsE2Store.get(lookupTicketCode) || null;
+    }
+
+    if (!ticket) return res.status(404).json({ error: 'Invalid ticket: not found.', resultCode: 'invalid' });
+    if (eventId && ticket.event_id !== eventId) {
+      return res.status(403).json({ error: 'Wrong event: this ticket belongs to another event.', resultCode: 'wrong_event', ticket });
+    }
+    if (qrCheck.isSignedFormat && (ticket.qr_version || 1) !== qrCheck.qrVersion) {
+      return res.status(403).json({ error: 'Outdated QR code: this ticket was transferred or reissued.', resultCode: 'invalid', ticket });
+    }
+    if (ticket.status === 'refunded' || ticket.status === 'cancelled') {
+      return res.status(403).json({ error: `Ticket was ${ticket.status} and cannot be used.`, resultCode: 'invalid', ticket });
+    }
+    if (ticket.status === 'used' || ticket.checked_in_at) {
+      return res.status(409).json({
+        error: `Already used at ${new Date(ticket.checked_in_at).toLocaleString()}`,
+        resultCode: 'already_used',
+        duplicate: true,
+        ticket
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    if (supabase) {
+      const { data: updated, error } = await supabase
+        .from('tickets')
+        .update({ status: 'used', checked_in_at: nowIso, checked_in_by: hostId || null })
+        .eq('id', ticket.id)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ checkedIn: true, resultCode: 'valid', ticket: updated });
+    }
+
+    ticket.status = 'used';
+    ticket.checked_in_at = nowIso;
+    memoryTicketsE2Store.set(ticket.ticket_code, ticket);
+    res.json({ checkedIn: true, resultCode: 'valid', ticket });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 5. Attendee List, CSV Export, Resend, Transfer, Refund & Waitlist
+app.get('/api/events/:eventId/attendees', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    let tickets = [];
+    let waitlistCount = 0;
+
+    if (supabase) {
+      const [tRes, wRes] = await Promise.all([
+        supabase.from('tickets').select('*').eq('event_id', eventId).order('created_at', { ascending: false }),
+        supabase.from('waitlist').select('*', { count: 'exact', head: true }).eq('event_id', eventId)
+      ]);
+      tickets = tRes.data || [];
+      waitlistCount = wRes.count || 0;
+    } else {
+      tickets = Array.from(memoryTicketsE2Store.values()).filter(t => t.event_id === eventId);
+      waitlistCount = (memoryWaitlistStore.get(eventId) || []).length;
+    }
+
+    if (req.query.format === 'csv') {
+      const header = 'Ticket Code,Buyer Name,Buyer Email,Tier,Status,Amount NGN,Checked In At,Created At\n';
+      const rows = tickets.map(t => [
+        t.ticket_code,
+        `"${String(t.buyer_name || '').replace(/"/g, '""')}"`,
+        `"${String(t.buyer_email || '').replace(/"/g, '""')}"`,
+        `"${String(t.tier_name || '').replace(/"/g, '""')}"`,
+        t.status,
+        ((t.amount_kobo || 0) / 100).toFixed(2),
+        t.checked_in_at || '',
+        t.created_at || ''
+      ].join(',')).join('\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="attendees-${eventId.slice(0, 8)}.csv"`);
+      return res.send('\uFEFF' + header + rows);
+    }
+
+    res.json({ tickets, waitlistCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets/:ticketId/resend', async (req, res) => {
+  try {
+    let ticket = null;
+    if (supabase) {
+      const { data: existing } = await supabase.from('tickets').select('*').eq('id', req.params.ticketId).maybeSingle();
+      if (existing) {
+        const nextVer = (existing.qr_version || 1) + 1;
+        const newQr = signTicketQr({ ticketCode: existing.ticket_code, eventId: existing.event_id, qrVersion: nextVer });
+        const { data: updated } = await supabase
+          .from('tickets')
+          .update({ qr_version: nextVer, qr_code: newQr })
+          .eq('id', existing.id)
+          .select('*')
+          .single();
+        ticket = updated || existing;
+      }
+    } else {
+      for (const t of memoryTicketsE2Store.values()) {
+        if (t.id === req.params.ticketId) {
+          t.qr_version = (t.qr_version || 1) + 1;
+          t.qr_code = signTicketQr({ ticketCode: t.ticket_code, eventId: t.event_id, qrVersion: t.qr_version });
+          ticket = t;
+          break;
+        }
+      }
+    }
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+    const ev = ticket.event_id ? await findEventById(ticket.event_id) : null;
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const ticketUrl = `${baseUrl}/ticket.html?token=${encodeURIComponent(ticket.view_token || ticket.ticket_code)}`;
+    const joinUrl = ticket.join_token ? `${baseUrl}/ticket.html?token=${encodeURIComponent(ticket.view_token || ticket.ticket_code)}&join=1` : null;
+
+    await sendEmailWithRetry({
+      to: ticket.buyer_email,
+      subject: `Resent Ticket (New QR): ${ticket.item_title} (${ticket.ticket_code})`,
+      templateName: 'event_ticket_resend',
+      referenceId: `${ticket.ticket_code}_v${ticket.qr_version}`,
+      html: buildTicketEmailHtml({ ticket, event: ev, ticketUrl, joinUrl })
+    });
+
+    res.json({ sent: true, email: ticket.buyer_email, qrVersion: ticket.qr_version });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets/:ticketId/transfer', async (req, res) => {
+  try {
+    const { newName, newEmail } = req.body || {};
+    if (!newName || !newEmail) return res.status(400).json({ error: 'New holder name and email are required' });
+
+    let ticket = null;
+    if (supabase) {
+      const { data: existing } = await supabase.from('tickets').select('*').eq('id', req.params.ticketId).maybeSingle();
+      if (!existing) return res.status(404).json({ error: 'Ticket not found' });
+      const nextVer = (existing.qr_version || 1) + 1;
+      const newQr = signTicketQr({ ticketCode: existing.ticket_code, eventId: existing.event_id, qrVersion: nextVer });
+      const newViewToken = crypto.randomBytes(24).toString('hex');
+      const { data: updated, error } = await supabase
+        .from('tickets')
+        .update({
+          transferred_from: existing.buyer_email,
+          buyer_name: String(newName).trim(),
+          buyer_email: String(newEmail).trim().toLowerCase(),
+          qr_version: nextVer,
+          qr_code: newQr,
+          view_token: newViewToken
+        })
+        .eq('id', existing.id)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      ticket = updated;
+    } else {
+      for (const t of memoryTicketsE2Store.values()) {
+        if (t.id === req.params.ticketId) {
+          t.transferred_from = t.buyer_email;
+          t.buyer_name = String(newName).trim();
+          t.buyer_email = String(newEmail).trim().toLowerCase();
+          t.qr_version = (t.qr_version || 1) + 1;
+          t.qr_code = signTicketQr({ ticketCode: t.ticket_code, eventId: t.event_id, qrVersion: t.qr_version });
+          ticket = t;
+          break;
+        }
+      }
+    }
+
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+    const ev = ticket.event_id ? await findEventById(ticket.event_id) : null;
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const ticketUrl = `${baseUrl}/ticket.html?token=${encodeURIComponent(ticket.view_token || ticket.ticket_code)}`;
+    const joinUrl = ticket.join_token ? `${baseUrl}/ticket.html?token=${encodeURIComponent(ticket.view_token || ticket.ticket_code)}&join=1` : null;
+
+    await sendEmailWithRetry({
+      to: ticket.buyer_email,
+      subject: `Ticket Transferred to You: ${ticket.item_title} (${ticket.ticket_code})`,
+      templateName: 'event_ticket_transfer',
+      referenceId: `${ticket.ticket_code}_xfer_v${ticket.qr_version}`,
+      html: buildTicketEmailHtml({ ticket, event: ev, ticketUrl, joinUrl })
+    }).catch(() => {});
+
+    res.json({ transferred: true, ticket });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets/:ticketId/refund', async (req, res) => {
+  try {
+    let ticket = null;
+    if (supabase) {
+      const { data: existing } = await supabase.from('tickets').select('*').eq('id', req.params.ticketId).maybeSingle();
+      if (!existing) return res.status(404).json({ error: 'Ticket not found' });
+      const { data: updated, error } = await supabase
+        .from('tickets')
+        .update({ status: 'refunded', join_token: null })
+        .eq('id', existing.id)
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      ticket = updated;
+
+      if (ticket.tier_id) {
+        const { data: tier } = await supabase.from('ticket_tiers').select('quantity_sold').eq('id', ticket.tier_id).maybeSingle();
+        if (tier) {
+          await supabase.from('ticket_tiers').update({ quantity_sold: Math.max(0, (tier.quantity_sold || 1) - 1) }).eq('id', ticket.tier_id);
+        }
+      }
+    } else {
+      for (const t of memoryTicketsE2Store.values()) {
+        if (t.id === req.params.ticketId) {
+          t.status = 'refunded';
+          t.join_token = null;
+          ticket = t;
+          break;
+        }
+      }
+    }
+
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+    if (ticket.event_id) {
+      await notifyWaitlistForEvent(ticket.event_id, ticket.tier_id, `${req.protocol}://${req.get('host')}`);
+    }
+    res.json({ refunded: true, ticket });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/:eventId/waitlist', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const { tierId = null, name, email } = req.body || {};
+    if (!name || !email) return res.status(400).json({ error: 'Name and email are required to join the waitlist.' });
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('waitlist')
+        .insert({ event_id: eventId, tier_id: tierId, name: String(name).trim(), email: String(email).trim() })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ entry: data, message: 'Added to waitlist. You will be emailed if a spot opens up.' });
+    }
+
+    const entry = { id: crypto.randomUUID(), event_id: eventId, tier_id: tierId, name, email, notified_at: null, created_at: new Date().toISOString() };
+    const list = memoryWaitlistStore.get(eventId) || [];
+    list.push(entry);
+    memoryWaitlistStore.set(eventId, list);
+    res.status(201).json({ entry, message: 'Added to waitlist. You will be emailed if a spot opens up.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// E3: SPLIT PAYOUTS, COUPONS, BUNDLES, PWYW, SUBSCRIPTIONS & UNIFIED CHECKOUT
+// ============================================================================
+
+const SUPPORTED_CURRENCIES = {
+  NGN: { code: 'NGN', symbol: '₦', minorUnit: 100, paystackSupported: true },
+  USD: { code: 'USD', symbol: '$', minorUnit: 100, paystackSupported: true },
+  GHS: { code: 'GHS', symbol: '₵', minorUnit: 100, paystackSupported: true },
+  KES: { code: 'KES', symbol: 'KSh', minorUnit: 100, paystackSupported: true },
+  ZAR: { code: 'ZAR', symbol: 'R', minorUnit: 100, paystackSupported: true }
+};
+
+const memoryCouponsStore = new Map(); // code -> coupon
+const memoryBundlesStore = new Map(); // id -> bundle
+const memorySubscriptionsStore = new Map(); // id -> sub
+const memoryPayoutsLedger = [];
+
+async function getPlatformFeeConfig() {
+  const defaults = { platform_fee_percent: 10, platform_fee_fixed_kobo: 0, default_currency: 'NGN' };
+  if (!supabase) return defaults;
+  try {
+    const { data } = await supabase.from('platform_settings').select('*').eq('key', 'default').maybeSingle();
+    if (data) return data;
+  } catch (_) {}
+  return defaults;
+}
+
+function estimatePaystackFeeKobo(amountKobo, currency = 'NGN') {
+  if (!amountKobo || amountKobo <= 0) return 0;
+  if (currency === 'NGN') {
+    const flat = amountKobo >= 250000 ? 10000 : 0; // ₦100 waived under ₦2,500
+    return Math.min(200000, Math.round(amountKobo * 0.015) + flat);
+  }
+  return Math.round(amountKobo * 0.029);
+}
+
+function computeFeeBreakdown({ baseKobo, feeBearer = 'host', platformFeePercent = 10, platformFeeFixedKobo = 0, currency = 'NGN' }) {
+  const safeBase = Math.max(0, parseInt(baseKobo, 10) || 0);
+  if (safeBase === 0) {
+    return { baseKobo: 0, platformFeeKobo: 0, processingFeeKobo: 0, buyerTotalKobo: 0, netHostKobo: 0, feeBearer };
+  }
+  const platformFeeKobo = Math.round(safeBase * (Number(platformFeePercent) / 100)) + (parseInt(platformFeeFixedKobo, 10) || 0);
+  const processingFeeKobo = estimatePaystackFeeKobo(safeBase, currency);
+  const buyerTotalKobo = feeBearer === 'buyer' ? safeBase + processingFeeKobo : safeBase;
+  const netHostKobo = feeBearer === 'buyer'
+    ? Math.max(0, safeBase - platformFeeKobo)
+    : Math.max(0, safeBase - platformFeeKobo - processingFeeKobo);
+
+  return { baseKobo: safeBase, platformFeeKobo, processingFeeKobo, buyerTotalKobo, netHostKobo, feeBearer };
+}
+
+async function resolveHostPayoutMeta(hostId) {
+  let subaccountCode = null;
+  let feeBearer = 'host';
+  if (!hostId) return { subaccountCode, feeBearer };
+
+  const mem = hostPayoutSettings.get(hostId);
+  if (mem) {
+    subaccountCode = mem.subaccount_code || null;
+    if (mem.fee_bearer) feeBearer = mem.fee_bearer;
+  }
+
+  if (supabase) {
+    try {
+      const { data } = await supabase.from('profiles').select('subaccount_code, fee_bearer').eq('id', hostId).maybeSingle();
+      if (data) {
+        if (data.subaccount_code) subaccountCode = data.subaccount_code;
+        if (data.fee_bearer) feeBearer = data.fee_bearer;
+      }
+    } catch (_) {}
+  }
+  return { subaccountCode, feeBearer };
+}
+
+app.get('/api/payments/config', async (req, res) => {
+  const feeConfig = await getPlatformFeeConfig();
+  res.json({
+    currencies: SUPPORTED_CURRENCIES,
+    platformFee: feeConfig
+  });
+});
+
+// 1. Coupons API
+app.post('/api/coupons/create', async (req, res) => {
+  try {
+    const { hostId, code, discountType = 'percentage', discountValue = 10, maxUses = null, expiresAt = null, itemType = null, itemId = null } = req.body || {};
+    if (!code || !String(code).trim()) return res.status(400).json({ error: 'Coupon code is required' });
+    const cleanCode = String(code).trim().toUpperCase();
+    const val = Math.max(1, parseInt(discountValue, 10) || 0);
+    if (discountType === 'percentage' && val > 100) return res.status(400).json({ error: 'Percentage discount cannot exceed 100%' });
+
+    const payload = {
+      host_id: hostId || null,
+      code: cleanCode,
+      discount_type: discountType === 'fixed' ? 'fixed' : 'percentage',
+      discount_value: val,
+      max_uses: maxUses ? parseInt(maxUses, 10) : null,
+      used_count: 0,
+      expires_at: expiresAt || null,
+      item_type: itemType || null,
+      item_id: itemId || null,
+      active: true
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase.from('coupons').insert(payload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ coupon: data });
+    }
+
+    const coupon = { id: crypto.randomUUID(), ...payload, created_at: new Date().toISOString() };
+    memoryCouponsStore.set(cleanCode, coupon);
+    res.status(201).json({ coupon });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/coupons/host/:hostId', async (req, res) => {
+  try {
+    const { hostId } = req.params;
+    if (supabase) {
+      const { data, error } = await supabase.from('coupons').select('*').eq('host_id', hostId).order('created_at', { ascending: false });
+      if (!error) return res.json({ coupons: data || [] });
+    }
+    const coupons = Array.from(memoryCouponsStore.values()).filter(c => c.host_id === hostId);
+    res.json({ coupons });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+async function evaluateCoupon(code, baseKobo, itemType = null, itemId = null) {
+  if (!code) return { valid: false, discountKobo: 0, finalKobo: baseKobo };
+  const cleanCode = String(code).trim().toUpperCase();
+  let coupon = null;
+  if (supabase) {
+    const { data } = await supabase.from('coupons').select('*').eq('code', cleanCode).maybeSingle();
+    coupon = data;
+  } else {
+    coupon = memoryCouponsStore.get(cleanCode) || null;
+  }
+
+  if (!coupon || !coupon.active) return { valid: false, error: 'Coupon not found or inactive', discountKobo: 0, finalKobo: baseKobo };
+  if (coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now()) {
+    return { valid: false, error: 'Coupon has expired', discountKobo: 0, finalKobo: baseKobo };
+  }
+  if (coupon.max_uses && coupon.used_count >= coupon.max_uses) {
+    return { valid: false, error: 'Coupon usage limit reached', discountKobo: 0, finalKobo: baseKobo };
+  }
+  if (coupon.item_id && itemId && String(coupon.item_id) !== String(itemId)) {
+    return { valid: false, error: 'Coupon does not apply to this item', discountKobo: 0, finalKobo: baseKobo };
+  }
+
+  const discountKobo = coupon.discount_type === 'fixed'
+    ? Math.min(baseKobo, coupon.discount_value)
+    : Math.min(baseKobo, Math.round(baseKobo * (coupon.discount_value / 100)));
+
+  return {
+    valid: true,
+    coupon,
+    discountKobo,
+    finalKobo: Math.max(0, baseKobo - discountKobo)
+  };
+}
+
+app.post('/api/coupons/validate', async (req, res) => {
+  try {
+    const { code, baseKobo = 0, itemType = null, itemId = null } = req.body || {};
+    const result = await evaluateCoupon(code, Math.max(0, parseInt(baseKobo, 10) || 0), itemType, itemId);
+    if (!result.valid) return res.status(400).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Bundles & PWYW API
+app.post('/api/bundles/create', async (req, res) => {
+  try {
+    const { hostId, title, description = '', priceKobo = 0, currency = 'NGN', items = [], isPwyw = false, minPriceKobo = 0 } = req.body || {};
+    if (!title) return res.status(400).json({ error: 'Bundle title is required' });
+    const payload = {
+      host_id: hostId || null,
+      title: String(title).trim(),
+      description: String(description || ''),
+      price_kobo: Math.max(0, parseInt(priceKobo, 10) || 0),
+      currency: SUPPORTED_CURRENCIES[currency] ? currency : 'NGN',
+      items: Array.isArray(items) ? items : [],
+      is_pwyw: Boolean(isPwyw),
+      min_price_kobo: Math.max(0, parseInt(minPriceKobo, 10) || 0),
+      active: true
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase.from('bundles').insert(payload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ bundle: data });
+    }
+    const bundle = { id: crypto.randomUUID(), ...payload, created_at: new Date().toISOString() };
+    memoryBundlesStore.set(bundle.id, bundle);
+    res.status(201).json({ bundle });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/bundles/host/:hostId', async (req, res) => {
+  try {
+    const { hostId } = req.params;
+    if (supabase) {
+      const { data, error } = await supabase.from('bundles').select('*').eq('host_id', hostId).order('created_at', { ascending: false });
+      if (!error) return res.json({ bundles: data || [] });
+    }
+    const bundles = Array.from(memoryBundlesStore.values()).filter(b => b.host_id === hostId);
+    res.json({ bundles });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/bundles/:id', async (req, res) => {
+  try {
+    let bundle = null;
+    if (supabase) {
+      const { data } = await supabase.from('bundles').select('*').eq('id', req.params.id).maybeSingle();
+      bundle = data;
+    } else {
+      bundle = memoryBundlesStore.get(req.params.id) || null;
+    }
+    if (!bundle) return res.status(404).json({ error: 'Bundle not found' });
+    res.json({ bundle });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 3. Unified Checkout Preview & Initialize (Supports guest for tickets/bundles, coupons, PWYW, split)
+async function resolveCheckoutItem({ itemType, itemId, tierId = null, quantity = 1, customAmountKobo = null }) {
+  let title = 'Rimostage Order';
+  let baseKobo = 0;
+  let hostId = null;
+  let currency = 'NGN';
+  let isPwyw = false;
+  let bundleItems = [];
+  let requiresAccount = ['course', 'cohort', 'subscription'].includes(itemType);
+
+  if (itemType === 'event_ticket') {
+    const ev = await findEventById(itemId);
+    if (!ev) throw new Error('Event not found');
+    let tier = null;
+    if (supabase && tierId) {
+      const { data } = await supabase.from('ticket_tiers').select('*').eq('id', tierId).maybeSingle();
+      tier = data;
+    } else if (tierId) {
+      tier = (memoryTiersStore.get(itemId) || []).find(t => t.id === tierId);
+    }
+    if (!tier) throw new Error('Ticket tier not found');
+    const qty = Math.max(1, Math.min(tier.per_person_limit || 10, parseInt(quantity, 10) || 1));
+    title = `${ev.title} (${tier.name} x${qty})`;
+    baseKobo = (parseInt(tier.price_kobo, 10) || 0) * qty;
+    hostId = ev.host_id;
+    requiresAccount = false;
+  } else if (itemType === 'bundle') {
+    let bundle = null;
+    if (supabase) {
+      const { data } = await supabase.from('bundles').select('*').eq('id', itemId).maybeSingle();
+      bundle = data;
+    } else {
+      bundle = memoryBundlesStore.get(itemId) || null;
+    }
+    if (!bundle) throw new Error('Bundle not found');
+    title = bundle.title;
+    hostId = bundle.host_id;
+    currency = bundle.currency || 'NGN';
+    isPwyw = Boolean(bundle.is_pwyw);
+    bundleItems = bundle.items || [];
+    baseKobo = isPwyw && customAmountKobo !== null
+      ? Math.max(bundle.min_price_kobo || 0, parseInt(customAmountKobo, 10) || 0)
+      : (parseInt(bundle.price_kobo, 10) || 0);
+    requiresAccount = bundleItems.some(i => ['course', 'cohort'].includes(i.itemType));
+  } else if (itemType === 'course' && supabase) {
+    const { data: c } = await supabase.from('courses').select('id, title, price_kobo, host_id').eq('id', itemId).maybeSingle();
+    if (!c) throw new Error('Course not found');
+    title = c.title;
+    baseKobo = parseInt(c.price_kobo, 10) || 0;
+    hostId = c.host_id;
+  } else if (itemType === 'cohort') {
+    let c = inMemoryCohorts.get(itemId);
+    if (supabase) {
+      const { data } = await supabase.from('cohorts').select('id, title, price_kobo, host_id').eq('id', itemId).maybeSingle();
+      if (data) c = data;
+    }
+    if (!c) throw new Error('Cohort not found');
+    title = c.title;
+    baseKobo = parseInt(c.price_kobo, 10) || 0;
+    hostId = c.host_id;
+  } else if (itemType === 'recording' && supabase) {
+    const { data: r } = await supabase.from('recordings').select('id, title, price_kobo, sessions(courses(host_id))').eq('id', itemId).maybeSingle();
+    if (!r) throw new Error('Replay not found');
+    title = r.title || 'Recorded Replay';
+    baseKobo = parseInt(r.price_kobo, 10) || 0;
+    hostId = r.sessions?.courses?.host_id || null;
+  } else {
+    throw new Error('Unsupported checkout item');
+  }
+
+  return { title, baseKobo, hostId, currency, isPwyw, bundleItems, requiresAccount };
+}
+
+app.post('/api/checkout/preview', async (req, res) => {
+  try {
+    const { itemType, itemId, tierId = null, quantity = 1, couponCode = null, customAmountKobo = null } = req.body || {};
+    const item = await resolveCheckoutItem({ itemType, itemId, tierId, quantity, customAmountKobo });
+    const couponEval = couponCode ? await evaluateCoupon(couponCode, item.baseKobo, itemType, itemId) : { valid: false, discountKobo: 0, finalKobo: item.baseKobo };
+    const { feeBearer, subaccountCode } = await resolveHostPayoutMeta(item.hostId);
+    const feeConfig = await getPlatformFeeConfig();
+    const breakdown = computeFeeBreakdown({
+      baseKobo: couponEval.finalKobo,
+      feeBearer,
+      platformFeePercent: feeConfig.platform_fee_percent,
+      platformFeeFixedKobo: feeConfig.platform_fee_fixed_kobo,
+      currency: item.currency
+    });
+
+    res.json({
+      title: item.title,
+      currency: item.currency,
+      isPwyw: item.isPwyw,
+      requiresAccount: item.requiresAccount,
+      originalKobo: item.baseKobo,
+      discountKobo: couponEval.discountKobo || 0,
+      couponValid: couponEval.valid,
+      couponError: couponEval.error || null,
+      subaccountConfigured: Boolean(subaccountCode),
+      ...breakdown
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/checkout/initialize', paymentLimiter, async (req, res) => {
+  try {
+    const { itemType, itemId, tierId = null, quantity = 1, buyerName = '', buyerEmail, userId = null, couponCode = null, customAmountKobo = null, redirectUrl = null } = req.body || {};
+    if (!itemType || !itemId || !buyerEmail) {
+      return res.status(400).json({ error: 'itemType, itemId, and buyerEmail are required.' });
+    }
+
+    const item = await resolveCheckoutItem({ itemType, itemId, tierId, quantity, customAmountKobo });
+    if (item.requiresAccount && !userId) {
+      return res.status(401).json({ error: 'An account is required for courses, cohorts, and memberships. Please sign in first.' });
+    }
+
+    const couponEval = couponCode ? await evaluateCoupon(couponCode, item.baseKobo, itemType, itemId) : { valid: false, discountKobo: 0, finalKobo: item.baseKobo };
+    const { feeBearer, subaccountCode } = await resolveHostPayoutMeta(item.hostId);
+    const feeConfig = await getPlatformFeeConfig();
+    const breakdown = computeFeeBreakdown({
+      baseKobo: couponEval.finalKobo,
+      feeBearer,
+      platformFeePercent: feeConfig.platform_fee_percent,
+      platformFeeFixedKobo: feeConfig.platform_fee_fixed_kobo,
+      currency: item.currency
+    });
+
+    const reference = `rimo_chk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const metadata = {
+      kind: itemType === 'event_ticket' ? 'event_ticket' : itemType,
+      itemType,
+      itemId,
+      itemTitle: item.title,
+      hostId: item.hostId,
+      subaccountCode,
+      tierId,
+      quantity,
+      buyerName: buyerName || buyerEmail.split('@')[0],
+      buyerEmail,
+      userId,
+      bundleItems: item.bundleItems
+    };
+
+    // Free item after coupon / PWYW / 0 price
+    if (breakdown.buyerTotalKobo === 0) {
+      if (itemType === 'event_ticket') {
+        const tickets = await issueEventTicketsFromPayment({ reference, metadata, totalAmountKobo: 0, baseUrl });
+        return res.json({ free: true, reference, ticketUrl: `${baseUrl}/ticket.html?code=${encodeURIComponent(tickets[0].ticket_code)}` });
+      }
+      if (supabase && userId) {
+        await supabase.from('access_grants').upsert({ user_id: userId, item_type: itemType, item_id: itemId, source: 'free', is_revoked: false });
+      }
+      return res.json({ free: true, reference, redirectUrl: redirectUrl || `${baseUrl}/student-dashboard.html` });
+    }
+
+    if (supabase) {
+      await supabase.from('payments').insert({
+        user_id: userId || null,
+        item_type: itemType,
+        item_id: itemId,
+        amount: (breakdown.buyerTotalKobo / 100).toFixed(2),
+        amount_kobo: breakdown.buyerTotalKobo,
+        currency: item.currency,
+        reference,
+        status: 'pending',
+        customer_email: buyerEmail,
+        coupon_code: couponEval.valid ? couponCode.toUpperCase() : null,
+        discount_kobo: couponEval.discountKobo || 0,
+        platform_fee_kobo: breakdown.platformFeeKobo,
+        processing_fee_kobo: breakdown.processingFeeKobo,
+        fee_bearer: feeBearer,
+        metadata
+      });
+
+      if (couponEval.valid && couponEval.coupon?.id) {
+        await supabase.from('coupons').update({ used_count: (couponEval.coupon.used_count || 0) + 1 }).eq('id', couponEval.coupon.id);
+      }
+    }
+
+    const callbackUrl = redirectUrl || (itemType === 'event_ticket'
+      ? `${baseUrl}/ticket.html?verifyRef=${encodeURIComponent(reference)}`
+      : `${baseUrl}/checkout-callback.html`);
+
+    if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const psPayload = {
+        email: buyerEmail,
+        amount: breakdown.buyerTotalKobo,
+        currency: item.currency,
+        reference,
+        callback_url: callbackUrl,
+        metadata
+      };
+      if (subaccountCode) {
+        psPayload.subaccount = subaccountCode;
+        psPayload.transaction_charge = breakdown.platformFeeKobo;
+        psPayload.bearer = feeBearer === 'buyer' ? 'subaccount' : 'account';
+      }
+
+      const psRes = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${paystackSecretKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(psPayload)
+      });
+      const psData = await psRes.json();
+      if (!psRes.ok || !psData.status) {
+        return res.status(502).json({ error: psData.message || 'Paystack checkout initialization failed' });
+      }
+      return res.json({ authorization_url: psData.data.authorization_url, reference, breakdown });
+    }
+
+    // Test-mode instant settlement when Paystack key is placeholder/demo
+    if (itemType === 'event_ticket') {
+      const tickets = await issueEventTicketsFromPayment({ reference, metadata, totalAmountKobo: breakdown.buyerTotalKobo, baseUrl });
+      return res.json({ testMode: true, reference, breakdown, ticketUrl: `${baseUrl}/ticket.html?code=${encodeURIComponent(tickets[0].ticket_code)}` });
+    }
+    res.json({ testMode: true, reference, breakdown, redirectUrl: `${baseUrl}/receipt.html?ref=${encodeURIComponent(reference)}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Subscriptions (Paystack Plans)
+app.post('/api/subscriptions/create', async (req, res) => {
+  try {
+    const { userId, userEmail, hostId = null, planName = 'Monthly Membership', interval = 'monthly', amountKobo = 500000 } = req.body || {};
+    if (!userId || !userEmail) return res.status(400).json({ error: 'Account sign-in is required for subscriptions.' });
+
+    const amt = Math.max(10000, parseInt(amountKobo, 10) || 500000);
+    const paystackInterval = interval === 'yearly' ? 'annually' : 'monthly';
+    let planCode = `PLN_DEMO_${Date.now()}`;
+
+    if (paystackSecretKey && !paystackSecretKey.includes('placeholder') && !paystackSecretKey.includes('demo')) {
+      const planRes = await fetch('https://api.paystack.co/plan', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${paystackSecretKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: planName, amount: amt, interval: paystackInterval })
+      });
+      const planData = await planRes.json();
+      if (planRes.ok && planData.data?.plan_code) {
+        planCode = planData.data.plan_code;
+      }
+    }
+
+    const periodEnd = new Date(Date.now() + (interval === 'yearly' ? 365 : 30) * 86400000).toISOString();
+    const subPayload = {
+      user_id: userId,
+      host_id: hostId || null,
+      plan_name: planName,
+      interval: interval === 'yearly' ? 'yearly' : 'monthly',
+      amount_kobo: amt,
+      currency: 'NGN',
+      paystack_plan_code: planCode,
+      status: 'active',
+      current_period_end: periodEnd
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase.from('subscriptions').insert(subPayload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ subscription: data });
+    }
+    const sub = { id: crypto.randomUUID(), ...subPayload, created_at: new Date().toISOString() };
+    memorySubscriptionsStore.set(sub.id, sub);
+    res.status(201).json({ subscription: sub });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/subscriptions/my/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (supabase) {
+      const { data, error } = await supabase.from('subscriptions').select('*').eq('user_id', userId).order('created_at', { ascending: false });
+      if (!error) return res.json({ subscriptions: data || [] });
+    }
+    const subscriptions = Array.from(memorySubscriptionsStore.values()).filter(s => s.user_id === userId);
+    res.json({ subscriptions });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/subscriptions/:id/cancel', async (req, res) => {
+  try {
+    if (supabase) {
+      const { data, error } = await supabase.from('subscriptions').update({ status: 'cancelled' }).eq('id', req.params.id).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ subscription: data });
+    }
+    const sub = memorySubscriptionsStore.get(req.params.id);
+    if (!sub) return res.status(404).json({ error: 'Subscription not found' });
+    sub.status = 'cancelled';
+    res.json({ subscription: sub });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 5. Host Fee-Bearer Setting & Payout History
+app.post('/api/payouts/fee-bearer', async (req, res) => {
+  try {
+    const { hostId, feeBearer = 'host' } = req.body || {};
+    if (!hostId || !['host', 'buyer'].includes(feeBearer)) {
+      return res.status(400).json({ error: 'hostId and valid feeBearer (host or buyer) are required' });
+    }
+    const existing = hostPayoutSettings.get(hostId) || { host_id: hostId };
+    hostPayoutSettings.set(hostId, { ...existing, fee_bearer: feeBearer });
+
+    if (supabase) {
+      await supabase.from('profiles').update({ fee_bearer: feeBearer }).eq('id', hostId);
+    }
+    res.json({ updated: true, feeBearer });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/payouts/history/:hostId', async (req, res) => {
+  try {
+    const { hostId } = req.params;
+    let payouts = [];
+    if (supabase) {
+      const { data, error } = await supabase.from('payouts').select('*').eq('host_id', hostId).order('created_at', { ascending: false });
+      if (!error) payouts = data || [];
+    } else {
+      payouts = memoryPayoutsLedger.filter(p => p.host_id === hostId);
+    }
+    const totalNetKobo = payouts.reduce((acc, p) => acc + (p.net_host_kobo || 0), 0);
+    const totalPlatformFeeKobo = payouts.reduce((acc, p) => acc + (p.platform_fee_kobo || 0), 0);
+    res.json({ payouts, totalNetKobo, totalPlatformFeeKobo });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// E4: COHORTS, COURSE STRUCTURE, DRIP, PROGRESS, QUIZZES, DISCUSSIONS & CERTS
+// ============================================================================
+
+const memorySectionsStore = new Map();
+const memoryLessonsStore = new Map();
+const memoryProgressStore = new Map();
+const memoryCertificatesStore = new Map();
+const memoryDiscussionsStore = new Map();
+
+app.post('/api/courses/:courseId/sections', async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const { title, sortOrder = 0 } = req.body || {};
+    if (!title) return res.status(400).json({ error: 'Section title is required' });
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('sections')
+        .insert({ course_id: courseId, title: String(title).trim(), sort_order: parseInt(sortOrder, 10) || 0 })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ section: data });
+    }
+    const sec = { id: crypto.randomUUID(), course_id: courseId, title, sort_order: sortOrder };
+    const list = memorySectionsStore.get(courseId) || [];
+    list.push(sec);
+    memorySectionsStore.set(courseId, list);
+    res.status(201).json({ section: sec });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/courses/:courseId/lessons', async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const { sectionId, title, lessonType = 'text', contentText = '', fileUrl = null, videoId = null, sessionId = null, unlockAt = null, requirePrevious = false, sortOrder = 0 } = req.body || {};
+    if (!title) return res.status(400).json({ error: 'Lesson title is required' });
+
+    const payload = {
+      course_id: courseId,
+      section_id: sectionId || null,
+      title: String(title).trim(),
+      lesson_type: lessonType,
+      content_text: contentText || '',
+      file_url: fileUrl || null,
+      video_id: videoId || null,
+      session_id: sessionId || null,
+      unlock_at: unlockAt || null,
+      require_previous: Boolean(requirePrevious),
+      sort_order: parseInt(sortOrder, 10) || 0
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase.from('lessons').insert(payload).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ lesson: data });
+    }
+    const lesson = { id: crypto.randomUUID(), ...payload, created_at: new Date().toISOString() };
+    const list = memoryLessonsStore.get(courseId) || [];
+    list.push(lesson);
+    memoryLessonsStore.set(courseId, list);
+    res.status(201).json({ lesson });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/courses/:courseId/curriculum', async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const userId = req.query.userId || null;
+    let sections = [];
+    let lessons = [];
+    let completedIds = new Set();
+    let quizzes = [];
+    let assignments = [];
+    let certificate = null;
+
+    if (supabase) {
+      const [secRes, lesRes, quizRes, asgRes] = await Promise.all([
+        supabase.from('sections').select('*').eq('course_id', courseId).order('sort_order', { ascending: true }),
+        supabase.from('lessons').select('*').eq('course_id', courseId).order('sort_order', { ascending: true }),
+        supabase.from('quizzes').select('*').eq('course_id', courseId),
+        supabase.from('assignments').select('*').eq('course_id', courseId)
+      ]);
+      sections = secRes.data || [];
+      lessons = lesRes.data || [];
+      quizzes = quizRes.data || [];
+      assignments = asgRes.data || [];
+
+      if (userId) {
+        const [progRes, certRes] = await Promise.all([
+          supabase.from('lesson_progress').select('lesson_id').eq('course_id', courseId).eq('user_id', userId).eq('completed', true),
+          supabase.from('certificates').select('*').eq('course_id', courseId).eq('user_id', userId).maybeSingle()
+        ]);
+        (progRes.data || []).forEach(p => completedIds.add(p.lesson_id));
+        certificate = certRes.data || null;
+      }
+    } else {
+      sections = memorySectionsStore.get(courseId) || [];
+      lessons = memoryLessonsStore.get(courseId) || [];
+      if (userId) {
+        completedIds = memoryProgressStore.get(`${userId}:${courseId}`) || new Set();
+      }
+    }
+
+    const now = Date.now();
+    const enrichedLessons = lessons.map((l, idx) => {
+      const dateLocked = l.unlock_at && new Date(l.unlock_at).getTime() > now;
+      const prevLesson = idx > 0 ? lessons[idx - 1] : null;
+      const progressLocked = Boolean(l.require_previous && prevLesson && !completedIds.has(prevLesson.id));
+      return {
+        ...l,
+        completed: completedIds.has(l.id),
+        locked: Boolean(dateLocked || progressLocked),
+        lockReason: dateLocked
+          ? `Unlocks on ${new Date(l.unlock_at).toLocaleDateString()}`
+          : (progressLocked ? `Complete "${prevLesson.title}" first` : null)
+      };
+    });
+
+    const totalLessons = enrichedLessons.length;
+    const completedCount = enrichedLessons.filter(l => l.completed).length;
+    const progressPercent = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
+
+    res.json({
+      sections,
+      lessons: enrichedLessons,
+      quizzes,
+      assignments,
+      progressPercent,
+      completedCount,
+      totalLessons,
+      certificate
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/lessons/:lessonId/complete', async (req, res) => {
+  try {
+    const { lessonId } = req.params;
+    const { userId, courseId } = req.body || {};
+    if (!userId || !courseId) return res.status(400).json({ error: 'userId and courseId are required' });
+
+    if (supabase) {
+      await supabase.from('lesson_progress').upsert({
+        user_id: userId,
+        course_id: courseId,
+        lesson_id: lessonId,
+        completed: true,
+        completed_at: new Date().toISOString()
+      }, { onConflict: 'user_id, lesson_id' });
+
+      const [lesRes, progRes, certRes, courseRes, userRes] = await Promise.all([
+        supabase.from('lessons').select('id').eq('course_id', courseId),
+        supabase.from('lesson_progress').select('lesson_id').eq('course_id', courseId).eq('user_id', userId).eq('completed', true),
+        supabase.from('certificates').select('*').eq('course_id', courseId).eq('user_id', userId).maybeSingle(),
+        supabase.from('courses').select('title, profiles:host_id(full_name)').eq('id', courseId).maybeSingle(),
+        supabase.from('profiles').select('full_name').eq('id', userId).maybeSingle()
+      ]);
+
+      const total = (lesRes.data || []).length;
+      const done = (progRes.data || []).length;
+      let certificate = certRes.data || null;
+
+      if (total > 0 && done >= total && !certificate) {
+        const certCode = `RIMO-CERT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+        const { data: newCert } = await supabase.from('certificates').insert({
+          certificate_code: certCode,
+          user_id: userId,
+          recipient_name: userRes.data?.full_name || 'Rimostage Graduate',
+          course_id: courseId,
+          course_title: courseRes.data?.title || 'Rimostage Course',
+          host_name: courseRes.data?.profiles?.full_name || 'Rimostage Instructor'
+        }).select('*').single();
+        certificate = newCert;
+      }
+
+      return res.json({
+        completed: true,
+        progressPercent: total > 0 ? Math.round((done / total) * 100) : 100,
+        certificate
+      });
+    }
+
+    const set = memoryProgressStore.get(`${userId}:${courseId}`) || new Set();
+    set.add(lessonId);
+    memoryProgressStore.set(`${userId}:${courseId}`, set);
+    res.json({ completed: true, progressPercent: 100, certificate: null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Quizzes & Auto-Grading
+app.post('/api/quizzes/create', async (req, res) => {
+  try {
+    const { courseId, lessonId = null, title, questions = [], passingScore = 70 } = req.body || {};
+    if (!courseId || !title) return res.status(400).json({ error: 'courseId and title are required' });
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('quizzes')
+        .insert({ course_id: courseId, lesson_id: lessonId, title, questions, passing_score: parseInt(passingScore, 10) || 70 })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ quiz: data });
+    }
+    res.status(201).json({ quiz: { id: crypto.randomUUID(), course_id: courseId, title, questions, passing_score: passingScore } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/quizzes/:quizId/submit', async (req, res) => {
+  try {
+    const { quizId } = req.params;
+    const { userId, answers = [] } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'userId is required' });
+    if (!supabase) return res.json({ score: 100, passed: true });
+
+    const { data: quiz } = await supabase.from('quizzes').select('*').eq('id', quizId).maybeSingle();
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+
+    const qs = Array.isArray(quiz.questions) ? quiz.questions : [];
+    let correct = 0;
+    qs.forEach((q, idx) => {
+      if (answers[idx] !== undefined && Number(answers[idx]) === Number(q.correctIndex)) correct++;
+    });
+    const score = qs.length > 0 ? Math.round((correct / qs.length) * 100) : 100;
+    const passed = score >= (quiz.passing_score || 70);
+
+    const { data: sub, error } = await supabase
+      .from('quiz_submissions')
+      .insert({ quiz_id: quizId, user_id: userId, answers, score, passed })
+      .select('*')
+      .single();
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ submission: sub, score, passed });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Assignments & Grading
+app.post('/api/assignments/create', async (req, res) => {
+  try {
+    const { courseId, lessonId = null, title, instructions = '' } = req.body || {};
+    if (!courseId || !title) return res.status(400).json({ error: 'courseId and title are required' });
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('assignments')
+        .insert({ course_id: courseId, lesson_id: lessonId, title, instructions })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ assignment: data });
+    }
+    res.status(201).json({ assignment: { id: crypto.randomUUID(), course_id: courseId, title, instructions } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/assignments/:assignmentId/submit', async (req, res) => {
+  try {
+    const { assignmentId } = req.params;
+    const { userId, submissionText = '', submissionUrl = null } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'userId is required' });
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('assignment_submissions')
+        .insert({ assignment_id: assignmentId, user_id: userId, submission_text: submissionText, submission_url: submissionUrl, status: 'submitted' })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ submission: data });
+    }
+    res.status(201).json({ submission: { id: crypto.randomUUID(), assignment_id: assignmentId, status: 'submitted' } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/assignments/submissions/:subId/grade', async (req, res) => {
+  try {
+    const { grade, feedback = '' } = req.body || {};
+    if (!supabase) return res.json({ graded: true });
+    const { data, error } = await supabase
+      .from('assignment_submissions')
+      .update({ grade: parseInt(grade, 10) || 0, feedback, status: 'graded' })
+      .eq('id', req.params.subId)
+      .select('*')
+      .single();
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ submission: data });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Certificate Verification
+app.get('/api/certificates/verify/:code', async (req, res) => {
+  try {
+    let cert = null;
+    if (supabase) {
+      const { data } = await supabase.from('certificates').select('*').eq('certificate_code', req.params.code).maybeSingle();
+      cert = data;
+    } else {
+      cert = memoryCertificatesStore.get(req.params.code) || null;
+    }
+    if (!cert) return res.status(404).json({ valid: false, error: 'Certificate not found' });
+    res.json({ valid: true, certificate: cert });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Host Student Progress Overview
+app.get('/api/courses/:courseId/progress-overview', async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    if (!supabase) return res.json({ students: [], totalLessons: 0 });
+
+    const [enrRes, lesRes, progRes, certRes] = await Promise.all([
+      supabase.from('enrollments').select('student_id, profiles:student_id(full_name, email)').eq('course_id', courseId),
+      supabase.from('lessons').select('id').eq('course_id', courseId),
+      supabase.from('lesson_progress').select('user_id, lesson_id').eq('course_id', courseId).eq('completed', true),
+      supabase.from('certificates').select('user_id, certificate_code').eq('course_id', courseId)
+    ]);
+
+    const totalLessons = (lesRes.data || []).length;
+    const progressByUser = new Map();
+    (progRes.data || []).forEach(p => {
+      progressByUser.set(p.user_id, (progressByUser.get(p.user_id) || 0) + 1);
+    });
+    const certByUser = new Map();
+    (certRes.data || []).forEach(c => certByUser.set(c.user_id, c.certificate_code));
+
+    const students = (enrRes.data || []).map(e => {
+      const completed = progressByUser.get(e.student_id) || 0;
+      return {
+        userId: e.student_id,
+        name: e.profiles?.full_name || 'Student',
+        email: e.profiles?.email || '',
+        completedLessons: completed,
+        totalLessons,
+        progressPercent: totalLessons > 0 ? Math.round((completed / totalLessons) * 100) : 0,
+        certificateCode: certByUser.get(e.student_id) || null
+      };
+    });
+
+    res.json({ students, totalLessons });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Discussion / Q&A Threads
+app.get('/api/discussions/:targetType/:targetId', async (req, res) => {
+  try {
+    const { targetType, targetId } = req.params;
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('discussions')
+        .select('*')
+        .eq('target_type', targetType)
+        .eq('target_id', targetId)
+        .order('created_at', { ascending: true });
+      if (!error) return res.json({ posts: data || [] });
+    }
+    res.json({ posts: memoryDiscussionsStore.get(`${targetType}:${targetId}`) || [] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/discussions', async (req, res) => {
+  try {
+    const { targetType, targetId, userId, authorName = 'Member', content, parentId = null } = req.body || {};
+    if (!targetType || !targetId || !userId || !content) {
+      return res.status(400).json({ error: 'targetType, targetId, userId, and content are required' });
+    }
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('discussions')
+        .insert({ target_type: targetType, target_id: String(targetId), user_id: userId, author_name: authorName, content: String(content).trim(), parent_id: parentId })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ post: data });
+    }
+    const post = { id: crypto.randomUUID(), target_type: targetType, target_id: targetId, user_id: userId, author_name: authorName, content, created_at: new Date().toISOString() };
+    const key = `${targetType}:${targetId}`;
+    const list = memoryDiscussionsStore.get(key) || [];
+    list.push(post);
+    memoryDiscussionsStore.set(key, list);
+    res.status(201).json({ post });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// E5: LIVE POLLS, Q&A UPVOTES, CO-HOSTS, PIN-TO-STAGE & POST-EVENT FEEDBACK
+// ============================================================================
+
+const memoryPollsStore = new Map();
+const memoryQaStore = new Map();
+const memoryCohostsStore = new Map();
+
+app.post('/api/live/polls', async (req, res) => {
+  try {
+    const { roomId, question, options = [], createdBy = null } = req.body || {};
+    if (!roomId || !question || !Array.isArray(options) || options.length < 2) {
+      return res.status(400).json({ error: 'roomId, question, and at least 2 options are required' });
+    }
+    const formattedOpts = options.map((opt, idx) => ({ index: idx, text: String(opt).trim() })).filter(o => o.text);
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('polls')
+        .insert({ room_id: roomId, question: String(question).trim(), options: formattedOpts, is_active: true, created_by: createdBy })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ poll: data });
+    }
+    const poll = { id: crypto.randomUUID(), room_id: roomId, question, options: formattedOpts, is_active: true, votes: [], created_at: new Date().toISOString() };
+    const list = memoryPollsStore.get(roomId) || [];
+    list.unshift(poll);
+    memoryPollsStore.set(roomId, list);
+    res.status(201).json({ poll });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/live/polls/:roomId', async (req, res) => {
+  try {
+    const { roomId } = req.params;
+    if (supabase) {
+      const { data: polls } = await supabase.from('polls').select('*').eq('room_id', roomId).order('created_at', { ascending: false });
+      const pollIds = (polls || []).map(p => p.id);
+      let votes = [];
+      if (pollIds.length > 0) {
+        const { data: vData } = await supabase.from('poll_votes').select('*').in('poll_id', pollIds);
+        votes = vData || [];
+      }
+      const enriched = (polls || []).map(p => {
+        const pVotes = votes.filter(v => v.poll_id === p.id);
+        const counts = (p.options || []).map((_, idx) => pVotes.filter(v => v.option_index === idx).length);
+        return { ...p, counts, totalVotes: pVotes.length };
+      });
+      return res.json({ polls: enriched });
+    }
+    const list = memoryPollsStore.get(roomId) || [];
+    res.json({ polls: list.map(p => ({ ...p, counts: (p.options || []).map((_, idx) => (p.votes || []).filter(v => v.option_index === idx).length), totalVotes: (p.votes || []).length })) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/live/polls/:pollId/vote', async (req, res) => {
+  try {
+    const { pollId } = req.params;
+    const { voterId, optionIndex } = req.body || {};
+    if (!voterId || optionIndex === undefined) return res.status(400).json({ error: 'voterId and optionIndex required' });
+    if (supabase) {
+      const { error } = await supabase
+        .from('poll_votes')
+        .upsert({ poll_id: pollId, voter_id: String(voterId), option_index: parseInt(optionIndex, 10) }, { onConflict: 'poll_id, voter_id' });
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ voted: true });
+    }
+    for (const list of memoryPollsStore.values()) {
+      const p = list.find(x => x.id === pollId);
+      if (p) {
+        p.votes = (p.votes || []).filter(v => v.voter_id !== voterId);
+        p.votes.push({ voter_id: voterId, option_index: parseInt(optionIndex, 10) });
+      }
+    }
+    res.json({ voted: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/live/polls/:pollId/close', async (req, res) => {
+  try {
+    if (supabase) {
+      await supabase.from('polls').update({ is_active: false }).eq('id', req.params.pollId);
+    }
+    res.json({ closed: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Live Q&A with Upvotes
+app.post('/api/live/qa', async (req, res) => {
+  try {
+    const { roomId, authorId, authorName = 'Attendee', questionText } = req.body || {};
+    if (!roomId || !questionText) return res.status(400).json({ error: 'roomId and questionText required' });
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('qa_questions')
+        .insert({ room_id: roomId, author_id: String(authorId || 'anon'), author_name: authorName, question_text: String(questionText).trim(), upvotes: 1, upvoter_ids: [String(authorId || 'anon')] })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ question: data });
+    }
+    const q = { id: crypto.randomUUID(), room_id: roomId, author_id: authorId, author_name: authorName, question_text: questionText, upvotes: 1, upvoter_ids: [authorId], is_answered: false, created_at: new Date().toISOString() };
+    const list = memoryQaStore.get(roomId) || [];
+    list.push(q);
+    memoryQaStore.set(roomId, list);
+    res.status(201).json({ question: q });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/live/qa/:roomId', async (req, res) => {
+  try {
+    if (supabase) {
+      const { data } = await supabase.from('qa_questions').select('*').eq('room_id', req.params.roomId).order('upvotes', { ascending: false });
+      return res.json({ questions: data || [] });
+    }
+    const list = (memoryQaStore.get(req.params.roomId) || []).slice().sort((a, b) => b.upvotes - a.upvotes);
+    res.json({ questions: list });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/live/qa/:qaId/upvote', async (req, res) => {
+  try {
+    const { voterId } = req.body || {};
+    if (!voterId) return res.status(400).json({ error: 'voterId required' });
+    if (supabase) {
+      const { data: q } = await supabase.from('qa_questions').select('*').eq('id', req.params.qaId).maybeSingle();
+      if (!q) return res.status(404).json({ error: 'Question not found' });
+      const ids = Array.isArray(q.upvoter_ids) ? q.upvoter_ids : [];
+      if (!ids.includes(String(voterId))) {
+        ids.push(String(voterId));
+        await supabase.from('qa_questions').update({ upvoter_ids: ids, upvotes: ids.length }).eq('id', q.id);
+      }
+      return res.json({ upvotes: ids.length });
+    }
+    res.json({ upvotes: 1 });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/live/qa/:qaId/answer', async (req, res) => {
+  try {
+    if (supabase) {
+      await supabase.from('qa_questions').update({ is_answered: true }).eq('id', req.params.qaId);
+    }
+    res.json({ answered: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Co-Host Invite & Join
+app.post('/api/events/:eventId/cohosts', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const { name = 'Co-Host', email = null } = req.body || {};
+    const inviteToken = crypto.randomBytes(16).toString('hex');
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const ev = await findEventById(eventId);
+    if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+    if (supabase) {
+      await supabase.from('cohosts').insert({ event_id: eventId, invite_token: inviteToken, name, email, status: 'invited' });
+    } else {
+      memoryCohostsStore.set(inviteToken, { event_id: eventId, invite_token: inviteToken, name, email, status: 'invited' });
+    }
+    const cohostUrl = `${baseUrl}/room.html?eventId=${encodeURIComponent(eventId)}&room=${encodeURIComponent(ev.livekit_room_name)}&cohostToken=${encodeURIComponent(inviteToken)}`;
+    res.status(201).json({ inviteToken, cohostUrl });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/cohosts/join/:token', async (req, res) => {
+  try {
+    let ch = null;
+    if (supabase) {
+      const { data } = await supabase.from('cohosts').select('*').eq('invite_token', req.params.token).maybeSingle();
+      ch = data;
+      if (ch) await supabase.from('cohosts').update({ status: 'joined' }).eq('id', ch.id);
+    } else {
+      ch = memoryCohostsStore.get(req.params.token) || null;
+    }
+    if (!ch) return res.status(404).json({ error: 'Invalid co-host invite' });
+    const ev = await findEventById(ch.event_id);
+    if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+    const identity = `cohost_${ch.id || Date.now()}`;
+    const livekitToken = await issueGuestLiveKitToken({
+      roomName: ev.livekit_room_name,
+      identity,
+      displayName: `${ch.name} (Co-Host)`,
+      canPublish: true,
+      canPublishData: true
+    });
+    res.json({ cohost: ch, event: sanitizeEventForPublic(ev), identity, livekitToken, livekitUrl, roomName: ev.livekit_room_name });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Post-Event Feedback & One-Click Sell Replay
+app.post('/api/events/:eventId/feedback', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const { respondentName = 'Attendee', rating = 5, comment = '' } = req.body || {};
+    if (supabase) {
+      await supabase.from('event_feedback').insert({ event_id: eventId, respondent_name: respondentName, rating: Math.min(5, Math.max(1, parseInt(rating, 10) || 5)), comment });
+    }
+    res.status(201).json({ submitted: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/:eventId/sell-replay', async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const { title, priceKobo = 200000 } = req.body || {};
+    const ev = await findEventById(eventId);
+    if (!ev) return res.status(404).json({ error: 'Event not found' });
+    const replayTitle = title || `${ev.title} (Replay)`;
+    const price = Math.max(0, parseInt(priceKobo, 10) || 0);
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('recordings')
+        .insert({ title: replayTitle, price_kobo: price, is_published: true })
+        .select('*')
+        .single();
+      if (!error && data) {
+        const link = await ensureShareLink('replay', data.id, ev.host_id);
+        return res.status(201).json({ recording: data, sharePath: `/s/${link.slug}` });
+      }
+    }
+    res.status(201).json({ recording: { id: crypto.randomUUID(), title: replayTitle, price_kobo: price } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// E6: HOST STOREFRONT, EMBEDS, EMAIL BROADCAST, REMINDERS, AFFILIATES & ANALYTICS
+// ============================================================================
+
+const memoryHostProfiles = new Map(); // slug -> profile
+
+app.post('/api/storefront/save', async (req, res) => {
+  try {
+    const { hostId, slug, displayName, tagline = '', bio = '', logoUrl = null, bannerUrl = null, accentColor = '#0f2b5c' } = req.body || {};
+    if (!hostId || !slug) return res.status(400).json({ error: 'hostId and slug are required' });
+    const cleanSlug = String(slug).trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (!cleanSlug || cleanSlug.length < 2 || RESERVED_SLUGS.has(cleanSlug)) {
+      return res.status(400).json({ error: 'That URL slug is reserved or invalid. Please choose another.' });
+    }
+
+    const payload = {
+      host_id: hostId,
+      slug: cleanSlug,
+      display_name: displayName || cleanSlug,
+      tagline,
+      bio,
+      logo_url: logoUrl,
+      banner_url: bannerUrl,
+      accent_color: accentColor,
+      updated_at: new Date().toISOString()
+    };
+
+    if (supabase) {
+      const { data, error } = await supabase.from('host_profiles').upsert(payload, { onConflict: 'host_id' }).select('*').single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.json({ profile: data, storefrontUrl: `${req.protocol}://${req.get('host')}/${cleanSlug}` });
+    }
+
+    memoryHostProfiles.set(cleanSlug, payload);
+    res.json({ profile: payload, storefrontUrl: `${req.protocol}://${req.get('host')}/${cleanSlug}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/storefront/:slug', async (req, res) => {
+  try {
+    const cleanSlug = String(req.params.slug || '').toLowerCase();
+    let profile = null;
+    let events = [];
+    let courses = [];
+
+    if (supabase) {
+      const { data } = await supabase.from('host_profiles').select('*').eq('slug', cleanSlug).maybeSingle();
+      profile = data;
+      if (profile) {
+        const [evRes, crRes] = await Promise.all([
+          supabase.from('events').select('*').eq('host_id', profile.host_id).neq('status', 'cancelled').order('starts_at', { ascending: true }),
+          supabase.from('courses').select('id, title, description, price_kobo, banner_url').eq('host_id', profile.host_id)
+        ]);
+        events = await Promise.all((evRes.data || []).map(async (e) => {
+          const link = await ensureShareLink('event', e.id, profile.host_id);
+          return sanitizeEventForPublic(e, link.slug);
+        }));
+        courses = crRes.data || [];
+      }
+    } else {
+      profile = memoryHostProfiles.get(cleanSlug) || null;
+    }
+
+    if (!profile) return res.status(404).json({ error: 'Storefront not found' });
+    res.json({ profile, events, courses });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Email Subscribers & Opt-Out
+app.post('/api/subscribers/join', async (req, res) => {
+  try {
+    const { hostId, name = '', email, consent = true } = req.body || {};
+    if (!hostId || !email || !consent) return res.status(400).json({ error: 'Host ID, email, and consent are required' });
+    const optOutToken = crypto.randomBytes(16).toString('hex');
+    if (supabase) {
+      const { error } = await supabase.from('email_subscribers').upsert({
+        host_id: hostId,
+        email: String(email).trim().toLowerCase(),
+        name: String(name).trim(),
+        consent: true,
+        opt_out_token: optOutToken,
+        unsubscribed_at: null
+      }, { onConflict: 'host_id, email' });
+      if (error) return res.status(500).json({ error: error.message });
+    }
+    res.status(201).json({ subscribed: true, message: 'Subscribed successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/subscribers/opt-out/:token', async (req, res) => {
+  try {
+    if (supabase) {
+      await supabase.from('email_subscribers').update({ unsubscribed_at: new Date().toISOString() }).eq('opt_out_token', req.params.token);
+    }
+    res.send('<html><body style="font-family:Nunito,sans-serif;text-align:center;padding:3rem;"><h2>You have been unsubscribed.</h2><p>You will no longer receive broadcast emails from this creator.</p></body></html>');
+  } catch (err) {
+    res.status(500).send('Could not process opt-out.');
+  }
+});
+
+app.post('/api/broadcasts/send', async (req, res) => {
+  try {
+    const { hostId, subject, bodyText } = req.body || {};
+    if (!hostId || !subject || !bodyText) return res.status(400).json({ error: 'hostId, subject, and message are required' });
+
+    let recipients = [];
+    if (supabase) {
+      const { data } = await supabase
+        .from('email_subscribers')
+        .select('email, name, opt_out_token')
+        .eq('host_id', hostId)
+        .is('unsubscribed_at', null);
+      recipients = data || [];
+    }
+
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    let sentCount = 0;
+    for (const r of recipients) {
+      const optOutUrl = `${baseUrl}/api/subscribers/opt-out/${r.opt_out_token}`;
+      await sendEmail({
+        to: r.email,
+        subject,
+        templateName: 'host_broadcast',
+        referenceId: `${hostId}_${Date.now()}_${r.email}`,
+        html: `<div style="font-family:Nunito,sans-serif;max-width:560px;margin:0 auto;"><p>${escapeHtmlAttr(bodyText).replace(/\n/g, '<br>')}</p><hr><p style="font-size:12px;color:#64748b;"><a href="${optOutUrl}">Unsubscribe</a></p></div>`
+      }).catch(() => {});
+      sentCount++;
+    }
+
+    if (supabase) {
+      await supabase.from('email_broadcasts').insert({ host_id: hostId, subject, body_html: bodyText, sent_count: sentCount });
+    }
+    res.json({ sentCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Idempotent 24h & 1h Event Reminders
+async function runScheduledEventReminders() {
+  if (!supabase) return { processed: 0 };
+  let sent = 0;
+  try {
+    const now = Date.now();
+    const in25h = new Date(now + 25 * 3600000).toISOString();
+    const { data: events } = await supabase.from('events').select('*').gte('starts_at', new Date(now).toISOString()).lte('starts_at', in25h);
+    for (const ev of (events || [])) {
+      const diffHours = (new Date(ev.starts_at).getTime() - now) / 3600000;
+      const reminderType = diffHours <= 1.5 ? '1h' : (diffHours <= 24.5 ? '24h' : null);
+      if (!reminderType) continue;
+      const { data: tickets } = await supabase.from('tickets').select('buyer_email, buyer_name').eq('event_id', ev.id).eq('status', 'valid');
+      for (const t of (tickets || [])) {
+        if (!t.buyer_email) continue;
+        const { data: already } = await supabase
+          .from('email_reminders')
+          .select('id')
+          .eq('event_id', ev.id)
+          .eq('recipient_email', t.buyer_email)
+          .eq('reminder_type', reminderType)
+          .maybeSingle();
+        if (already) continue;
+        await sendEmail({
+          to: t.buyer_email,
+          subject: `Reminder (${reminderType}): ${ev.title}`,
+          templateName: `reminder_${reminderType}`,
+          referenceId: `${ev.id}_${t.buyer_email}`,
+          html: `<p>Hi ${escapeHtmlAttr(t.buyer_name || 'Attendee')},</p><p><strong>${escapeHtmlAttr(ev.title)}</strong> starts in about ${reminderType}.</p>`
+        }).catch(() => {});
+        await supabase.from('email_reminders').insert({ event_id: ev.id, recipient_email: t.buyer_email, reminder_type: reminderType }).catch(() => {});
+        sent++;
+      }
+    }
+  } catch (_) {}
+  return { sent };
+}
+
+app.post('/api/reminders/run', async (req, res) => {
+  const result = await runScheduledEventReminders();
+  res.json(result);
+});
+setInterval(() => { runScheduledEventReminders().catch(() => {}); }, 15 * 60 * 1000);
+
+// Affiliates / Referrals
+app.post('/api/referrals/create', async (req, res) => {
+  try {
+    const { hostId, referrerName, referrerEmail = null, commissionPercent = 10 } = req.body || {};
+    if (!hostId || !referrerName) return res.status(400).json({ error: 'hostId and referrerName required' });
+    const code = `REF-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('referrals')
+        .insert({ host_id: hostId, referrer_code: code, referrer_name: referrerName, referrer_email: referrerEmail, commission_percent: Number(commissionPercent) || 10 })
+        .select('*')
+        .single();
+      if (error) return res.status(500).json({ error: error.message });
+      return res.status(201).json({ referral: data });
+    }
+    res.status(201).json({ referral: { referrer_code: code, referrer_name: referrerName, commission_percent: commissionPercent } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/referrals/host/:hostId', async (req, res) => {
+  try {
+    if (!supabase) return res.json({ referrals: [] });
+    const { data } = await supabase.from('referrals').select('*').eq('host_id', req.params.hostId).order('created_at', { ascending: false });
+    res.json({ referrals: data || [] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Analytics
+app.post('/api/analytics/track', async (req, res) => {
+  try {
+    const { hostId, eventType, itemType = null, itemId = null, amountKobo = 0 } = req.body || {};
+    if (supabase && hostId && eventType) {
+      await supabase.from('analytics_events').insert({ host_id: hostId, event_type: eventType, item_type: itemType, item_id: itemId, amount_kobo: amountKobo });
+    }
+    res.json({ tracked: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/analytics/host/:hostId', async (req, res) => {
+  try {
+    const { hostId } = req.params;
+    if (!supabase) return res.json({ views: 0, ticketSales: 0, conversionRate: 0, replayViews: 0, totalRevenueKobo: 0 });
+    const [anRes, payRes] = await Promise.all([
+      supabase.from('analytics_events').select('*').eq('host_id', hostId),
+      supabase.from('payouts').select('gross_amount_kobo').eq('host_id', hostId)
+    ]);
+    const evs = anRes.data || [];
+    const views = evs.filter(e => e.event_type === 'page_view').length;
+    const purchases = evs.filter(e => e.event_type === 'purchase').length;
+    const replayViews = evs.filter(e => e.event_type === 'replay_view').length;
+    const totalRevenueKobo = (payRes.data || []).reduce((acc, p) => acc + (p.gross_amount_kobo || 0), 0);
+    res.json({
+      views,
+      ticketSales: purchases,
+      conversionRate: views > 0 ? Number(((purchases / views) * 100).toFixed(1)) : 0,
+      replayViews,
+      totalRevenueKobo
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// E7: ADMIN PANEL, ABUSE REPORTS, AUDIT LOGS & STREAM HEARTBEAT
+// ============================================================================
+
+async function isAdminRequest(req) {
+  const adminSecret = process.env.ADMIN_SECRET || '';
+  const key = req.headers['x-admin-key'] || '';
+  if (adminSecret && key && key === adminSecret) return { ok: true, adminId: 'secret_admin' };
+  const userId = req.headers['x-user-id'] || '';
+  if (supabase && userId) {
+    const { data } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle();
+    if (data?.role === 'admin') return { ok: true, adminId: userId };
+  }
+  return { ok: false };
+}
+
+app.post('/api/reports', sensitiveLimiter, async (req, res) => {
+  try {
+    const { targetType, targetId, reason, reporterEmail = null } = req.body || {};
+    if (!targetType || !targetId || !reason) return res.status(400).json({ error: 'targetType, targetId, and reason required' });
+    if (supabase) {
+      await supabase.from('reports').insert({
+        target_type: targetType,
+        target_id: String(targetId),
+        reason: String(reason).trim().slice(0, 500),
+        reporter_email: reporterEmail,
+        status: 'open'
+      });
+    }
+    res.status(201).json({ reported: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/overview', async (req, res) => {
+  try {
+    const auth = await isAdminRequest(req);
+    if (!auth.ok) return res.status(403).json({ error: 'Admin access denied. Provide valid ADMIN_SECRET or sign in as admin.' });
+    if (!supabase) return res.json({ users: [], events: [], payments: [], reports: [], shareLinks: [] });
+
+    const [uRes, eRes, pRes, rRes, lRes] = await Promise.all([
+      supabase.from('profiles').select('id, full_name, email, role, is_suspended, created_at').order('created_at', { ascending: false }).limit(50),
+      supabase.from('events').select('id, title, event_type, status, starts_at').order('created_at', { ascending: false }).limit(50),
+      supabase.from('payments').select('id, reference, customer_email, amount_kobo, status, created_at').order('created_at', { ascending: false }).limit(50),
+      supabase.from('reports').select('*').order('created_at', { ascending: false }).limit(50),
+      supabase.from('share_links').select('*').order('created_at', { ascending: false }).limit(50)
+    ]);
+
+    res.json({
+      users: uRes.data || [],
+      events: eRes.data || [],
+      payments: pRes.data || [],
+      reports: rRes.data || [],
+      shareLinks: lRes.data || []
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/links/:slug/disable', async (req, res) => {
+  try {
+    const auth = await isAdminRequest(req);
+    if (!auth.ok) return res.status(403).json({ error: 'Admin access denied' });
+    if (supabase) {
+      await supabase.from('share_links').update({ active: false }).eq('slug', req.params.slug);
+      await supabase.from('admin_audit_logs').insert({ admin_id: auth.adminId, action: 'disable_link', target_type: 'share_link', target_id: req.params.slug });
+    }
+    res.json({ disabled: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/hosts/:hostId/suspend', async (req, res) => {
+  try {
+    const auth = await isAdminRequest(req);
+    if (!auth.ok) return res.status(403).json({ error: 'Admin access denied' });
+    const suspended = req.body?.suspended !== false;
+    if (supabase) {
+      await supabase.from('profiles').update({ is_suspended: suspended }).eq('id', req.params.hostId);
+      await supabase.from('admin_audit_logs').insert({ admin_id: auth.adminId, action: suspended ? 'suspend_host' : 'unsuspend_host', target_type: 'profile', target_id: req.params.hostId });
+    }
+    res.json({ suspended });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/reports/:reportId/resolve', async (req, res) => {
+  try {
+    const auth = await isAdminRequest(req);
+    if (!auth.ok) return res.status(403).json({ error: 'Admin access denied' });
+    if (supabase) {
+      await supabase.from('reports').update({ status: 'resolved' }).eq('id', req.params.reportId);
+      await supabase.from('admin_audit_logs').insert({ admin_id: auth.adminId, action: 'resolve_report', target_type: 'report', target_id: req.params.reportId });
+    }
+    res.json({ resolved: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Host Storefront Public Route (checks RESERVED_SLUGS before SPA fallback)
+app.get('/:hostSlug', async (req, res, next) => {
+  const slug = String(req.params.hostSlug || '').toLowerCase();
+  if (!slug || slug.includes('.') || RESERVED_SLUGS.has(slug)) {
+    return next();
+  }
+  try {
+    let profile = null;
+    if (supabase) {
+      const { data } = await supabase.from('host_profiles').select('*').eq('slug', slug).maybeSingle();
+      profile = data;
+    } else {
+      profile = memoryHostProfiles.get(slug) || null;
+    }
+    if (!profile) return next();
+    res.sendFile(path.join(__dirname, 'public', 'storefront.html'));
+  } catch {
+    next();
+  }
 });
 
 // Fallback route for SPA

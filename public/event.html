@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Event — Rimostage</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <style>
+    .event-shell {
+      max-width: 1080px;
+      margin: 6.5rem auto 4rem auto;
+      padding: 0 1.25rem;
+      width: 100%;
+    }
+    .event-grid {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 2rem;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .event-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .event-cover {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-color);
+      background: linear-gradient(135deg, var(--navy-dark) 0%, var(--blue-cobalt) 100%);
+      display: block;
+      margin-bottom: 1.5rem;
+    }
+    .event-cover-placeholder {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius-lg);
+      background: linear-gradient(135deg, var(--navy-dark) 0%, var(--blue-cobalt) 100%);
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+    .skeleton-box {
+      background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s infinite;
+      border-radius: var(--radius-md);
+    }
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .honeypot-field {
+      position: absolute;
+      left: -9999px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .qr-box {
+      display: inline-flex;
+      padding: 0.75rem;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Floating Capsule Navigation -->
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="/index.html" class="brand" title="Rimostage">
+        <img src="/logo.png" alt="Rimostage">
+      </a>
+      <div class="nav-actions" style="display: flex; gap: 0.65rem; align-items: center;">
+        <a href="/login.html" class="btn btn-secondary btn-sm">Sign In</a>
+        <a href="/login.html?tab=signup" class="btn btn-primary btn-sm">Get Started Free</a>
+      </div>
+    </header>
+  </div>
+
+  <main class="event-shell">
+    <!-- Skeleton Loader -->
+    <div id="event-skeleton" class="event-grid">
+      <div>
+        <div class="skeleton-box" style="width: 100%; aspect-ratio: 16 / 9; margin-bottom: 1.25rem;"></div>
+        <div class="skeleton-box" style="width: 70%; height: 34px; margin-bottom: 0.75rem;"></div>
+        <div class="skeleton-box" style="width: 100%; height: 90px;"></div>
+      </div>
+      <div>
+        <div class="skeleton-box" style="width: 100%; height: 340px;"></div>
+      </div>
+    </div>
+
+    <!-- Error / Disabled Link Empty State -->
+    <div id="event-error-state" class="card" style="display: none; text-align: center; padding: 3rem 1.5rem; max-width: 560px; margin: 2rem auto;">
+      <h2 style="font-size: 1.4rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.5rem;">Event Link Unavailable</h2>
+      <p id="event-error-msg" style="color: var(--text-secondary); margin-bottom: 1.5rem;">This event link may have expired, been disabled by the host, or does not exist.</p>
+      <a href="/index.html" class="btn btn-primary">Return to Rimostage</a>
+    </div>
+
+    <!-- Loaded Event Content -->
+    <div id="event-content" class="event-grid" style="display: none;">
+      <!-- Left Column: Event Info -->
+      <div>
+        <div id="event-media-container"></div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.85rem;">
+          <span id="event-type-badge" class="badge-role badge-student">Free Online</span>
+          <span id="event-timezone-badge" style="font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); background: var(--bg-input); padding: 0.25rem 0.7rem; border-radius: 999px;"></span>
+        </div>
+
+        <h1 id="event-title" style="font-size: 2rem; font-weight: 900; color: var(--navy-dark); line-height: 1.2; margin-bottom: 0.85rem;"></h1>
+
+        <!-- Date, Time & Venue Card -->
+        <div class="card" style="margin-bottom: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
+          <div style="display: flex; align-items: flex-start; gap: 0.75rem;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--blue-primary)" stroke-width="2.2" style="flex-shrink: 0; margin-top: 2px;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+            <div>
+              <div id="event-local-datetime" style="font-weight: 800; color: var(--navy-dark); font-size: 0.96rem;"></div>
+              <div id="event-local-tz-note" style="font-size: 0.78rem; color: var(--text-muted);">Shown in your local timezone</div>
+            </div>
+          </div>
+
+          <div id="event-venue-row" style="display: none; align-items: flex-start; gap: 0.75rem;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--blue-primary)" stroke-width="2.2" style="flex-shrink: 0; margin-top: 2px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+            <div>
+              <div id="event-venue-text" style="font-weight: 700; color: var(--navy-dark); font-size: 0.92rem;"></div>
+              <a id="event-map-link" href="#" target="_blank" rel="noopener noreferrer" style="font-size: 0.8rem; font-weight: 700; color: var(--blue-primary); display: none;">Open in Maps &rarr;</a>
+            </div>
+          </div>
+
+          <!-- Calendar & Share Actions -->
+          <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.4rem; border-top: 1px solid var(--border-color);">
+            <a id="btn-google-cal" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Add to Google Calendar</a>
+            <a id="btn-ics-download" href="#" class="btn btn-secondary btn-sm">Download .ics</a>
+            <button id="btn-copy-event-link" type="button" class="btn btn-secondary btn-sm">Copy Share Link</button>
+          </div>
+        </div>
+
+        <!-- Description -->
+        <div class="card" style="margin-bottom: 1.25rem;">
+          <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.6rem;">About This Event</h3>
+          <p id="event-description" style="color: var(--text-secondary); white-space: pre-wrap; line-height: 1.65; margin: 0;"></p>
+        </div>
+
+        <!-- Host Info Card -->
+        <div class="card" style="display: flex; align-items: center; gap: 1rem;">
+          <img id="host-avatar" src="/r.png" alt="Host" style="width: 54px; height: 54px; border-radius: 50%; object-fit: cover; border: 2px solid var(--blue-border);">
+          <div>
+            <div style="font-size: 0.72rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Hosted By</div>
+            <div id="host-name" style="font-size: 1.02rem; font-weight: 800; color: var(--navy-dark);">Rimostage Host</div>
+            <div id="host-tagline" style="font-size: 0.82rem; color: var(--text-secondary);"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Guest Join / Ticket Action + QR -->
+      <div style="display: flex; flex-direction: column; gap: 1.25rem;">
+        <div class="card" id="event-action-card">
+          <h3 id="action-card-title" style="font-size: 1.2rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.35rem;">Join Live Event</h3>
+          <p id="action-card-sub" style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1.25rem;">Enter your name to join immediately. No account required.</p>
+
+          <!-- Free Event Guest Join Form -->
+          <form id="form-event-guest-join" style="display: flex; flex-direction: column; gap: 0.9rem;">
+            <input type="text" name="website" id="guest-honeypot" class="honeypot-field" tabindex="-1" autocomplete="off">
+
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="guest-display-name">Display Name *</label>
+              <input type="text" id="guest-display-name" class="form-control" placeholder="e.g. Adaobi Okafor" required minlength="2" maxlength="60">
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="guest-email">Email (Optional, for updates)</label>
+              <input type="email" id="guest-email" class="form-control" placeholder="you@example.com">
+            </div>
+
+            <div class="form-group" id="guest-passcode-group" style="display: none; margin-bottom: 0;">
+              <label class="form-label" for="guest-passcode">Event Passcode *</label>
+              <input type="password" id="guest-passcode" class="form-control" placeholder="Enter host passcode">
+            </div>
+
+            <div id="guest-join-error" style="display: none; font-size: 0.82rem; color: var(--accent-danger); font-weight: 700; background: rgba(220, 38, 38, 0.08); padding: 0.6rem 0.85rem; border-radius: 8px;"></div>
+
+            <button type="submit" id="btn-guest-join-submit" class="btn btn-primary" style="width: 100%; font-weight: 800;">
+              Join Event Now
+            </button>
+          </form>
+
+          <!-- Paid / Ticketed Event Checkout & Waitlist (E2) -->
+          <div id="paid-event-notice" style="display: none;">
+            <div id="ticket-tiers-list" style="display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem;"></div>
+
+            <form id="form-ticket-checkout" style="display: flex; flex-direction: column; gap: 0.85rem;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="tkt-quantity">Quantity</label>
+                <input type="number" id="tkt-quantity" class="form-control" value="1" min="1" max="10" required>
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="tkt-buyer-name">Full Name *</label>
+                <input type="text" id="tkt-buyer-name" class="form-control" placeholder="e.g. Chidi Nwosu" required>
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" for="tkt-buyer-email">Email Address (for QR ticket) *</label>
+                <input type="email" id="tkt-buyer-email" class="form-control" placeholder="you@example.com" required>
+              </div>
+              <div id="tkt-custom-questions"></div>
+              <div id="tkt-checkout-error" style="display: none; font-size: 0.82rem; color: var(--accent-danger); font-weight: 700; background: rgba(220, 38, 38, 0.08); padding: 0.6rem 0.85rem; border-radius: 8px;"></div>
+              <button type="submit" id="btn-tkt-checkout-submit" class="btn btn-primary" style="width: 100%; font-weight: 800;">Get Ticket</button>
+            </form>
+
+            <form id="form-event-waitlist" style="display: none; flex-direction: column; gap: 0.8rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+              <div style="font-weight: 800; font-size: 0.9rem; color: var(--navy-dark);">Sold Out — Join Waitlist</div>
+              <input type="text" id="wl-name" class="form-control" placeholder="Your Name" required>
+              <input type="email" id="wl-email" class="form-control" placeholder="Your Email" required>
+              <button type="submit" class="btn btn-secondary" style="width: 100%;">Notify Me When Available</button>
+              <div id="wl-status-msg" style="font-size: 0.8rem; color: #059669; font-weight: 700; display: none;"></div>
+            </form>
+          </div>
+        </div>
+
+        <!-- QR Share Card -->
+        <div class="card" style="text-align: center;">
+          <div style="font-size: 0.82rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.65rem;">Scan to Open on Mobile</div>
+          <div id="event-qr-code" class="qr-box"></div>
+          <div style="margin-top: 0.85rem;">
+            <button id="btn-report-event" type="button" class="btn btn-secondary btn-sm" style="font-size: 0.75rem;">Report Event</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="/js/event.js"></script>
+</body>
+</html>

@@ -947,8 +947,9 @@
 
         <div class="drawer-tabs">
           <button class="tab-btn active" data-tab="tab-chat" data-title="In-Call Messages">Chat</button>
+          <button class="tab-btn" data-tab="tab-live-engage" data-title="Polls &amp; Q&amp;A">Polls &amp; Q&amp;A</button>
           <button class="tab-btn" data-tab="tab-people" data-title="Participants">People</button>
-          <button class="tab-btn" data-tab="tab-notes" data-title="Notes &amp; Files">Notes &amp; Files</button>
+          <button class="tab-btn" data-tab="tab-notes" data-title="Notes &amp; Files">Notes</button>
           <button class="tab-btn" id="tab-overlays-btn" data-tab="tab-overlays" data-title="Studio Effects" style="display: none;">Effects</button>
         </div>
 
@@ -980,8 +981,60 @@
           </div>
         </div>
 
+        <!-- 1B. Live Polls & Q&A Upvotes Pane (E5) -->
+        <div id="tab-live-engage" class="tab-content">
+          <div id="host-create-poll-box" class="studio-card" style="display: none;">
+            <div style="font-weight: 800; font-size: 0.84rem; color: #93c5fd; margin-bottom: 0.5rem;">Launch Live Poll</div>
+            <form id="form-create-poll" style="display: flex; flex-direction: column; gap: 0.45rem;">
+              <input type="text" id="poll-question-input" class="form-control" placeholder="Poll question..." required style="font-size: 0.8rem;">
+              <input type="text" id="poll-options-input" class="form-control" placeholder="Options (comma-separated, e.g. Yes, No, Maybe)" required style="font-size: 0.8rem;">
+              <button type="submit" class="btn btn-primary btn-sm" style="border-radius: 999px;">Publish Poll</button>
+            </form>
+          </div>
+
+          <div style="margin-bottom: 1rem;">
+            <div style="font-size: 0.78rem; font-weight: 800; color: var(--meet-muted); text-transform: uppercase; margin-bottom: 0.5rem;">Live Polls</div>
+            <div id="live-polls-container" style="display: flex; flex-direction: column; gap: 0.6rem;"></div>
+          </div>
+
+          <div style="border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.85rem;">
+            <div style="font-size: 0.78rem; font-weight: 800; color: var(--meet-muted); text-transform: uppercase; margin-bottom: 0.5rem;">Q&amp;A (Sorted by Upvotes)</div>
+            <form id="form-submit-qa" style="display: flex; gap: 0.4rem; margin-bottom: 0.75rem;">
+              <input type="text" id="qa-question-input" class="form-control" placeholder="Ask a question..." required style="font-size: 0.8rem; border-radius: 999px;">
+              <button type="submit" class="btn btn-primary btn-sm" style="border-radius: 999px;">Ask</button>
+            </form>
+            <div id="live-qa-container" style="display: flex; flex-direction: column; gap: 0.5rem;"></div>
+          </div>
+        </div>
+
         <!-- 2. People / Participants Pane -->
         <div id="tab-people" class="tab-content">
+          <div id="host-event-controls-panel" style="display: none; background: var(--meet-card); border: 1px solid var(--meet-border); border-radius: 12px; padding: 0.85rem; margin-bottom: 0.9rem;">
+            <div style="font-size: 0.78rem; font-weight: 800; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.6rem;">Host Room Controls</div>
+            <div style="display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.82rem;">
+              <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
+                <span>Waiting Room</span>
+                <input type="checkbox" id="ctrl-waiting-room">
+              </label>
+              <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
+                <span>Lock Room (Block new joins)</span>
+                <input type="checkbox" id="ctrl-lock-room">
+              </label>
+              <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
+                <span>Allow Guest Chat</span>
+                <input type="checkbox" id="ctrl-guest-chat" checked>
+              </label>
+            </div>
+            <div id="host-waiting-guests-box" style="margin-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.65rem; display: none;">
+              <div style="font-size: 0.74rem; font-weight: 800; color: #fbbf24; margin-bottom: 0.45rem;">Waiting Room Queue</div>
+              <div id="host-waiting-guests-list"></div>
+            </div>
+            <div style="margin-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.65rem; display: flex; flex-direction: column; gap: 0.4rem;">
+              <button type="button" id="btn-invite-cohost" class="btn btn-secondary btn-sm" style="font-size: 0.76rem; border-radius: 999px;">+ Invite Co-Host (Screen Share)</button>
+              <button type="button" id="btn-sell-replay-now" class="btn btn-primary btn-sm" style="font-size: 0.76rem; border-radius: 999px;">One-Click Sell Replay</button>
+            </div>
+          </div>
+
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
             <span style="font-size: 0.78rem; font-weight: 700; color: var(--meet-muted); text-transform: uppercase; letter-spacing: 0.04em;">In This Call</span>
             <span id="people-panel-count" style="font-size: 0.75rem; font-weight: 800; color: #93c5fd;">1 active</span>
@@ -1234,6 +1287,46 @@
       </form>
       <div style="margin-top: 1.25rem; font-size: 0.8rem; color: #94a3b8;">
         Have an account? <a href="/login.html" style="color: #60a5fa; text-decoration: none; font-weight: 700;">Sign in here</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guest Waiting Room Screen -->
+  <div id="guest-waiting-screen" class="modal modal-overlay" style="display: none; z-index: 90;">
+    <div class="modal-dialog modal-content" style="max-width: 440px; text-align: center; background: #0a1533; border: 1px solid #1e3a6e; color: #ffffff; padding: 2.25rem 2rem; border-radius: 20px; box-shadow: 0 25px 60px rgba(0,0,0,0.65);">
+      <div style="width: 56px; height: 56px; border-radius: 50%; background: rgba(37, 99, 235, 0.2); color: #60a5fa; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem auto;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+      </div>
+      <h3 style="font-size: 1.3rem; font-weight: 800; margin: 0 0 0.5rem 0; color: #ffffff;">You're in the Waiting Room</h3>
+      <p id="waiting-room-msg" style="font-size: 0.86rem; color: #94a3b8; margin: 0 0 1.25rem 0; line-height: 1.5;">
+        The host has enabled the waiting room. You will enter automatically as soon as you are admitted.
+      </p>
+      <a href="/index.html" class="btn btn-secondary btn-sm" style="border-radius: 999px;">Leave Waiting Room</a>
+    </div>
+  </div>
+
+  <!-- Post-Session Account Offer Modal (Guests only, after session) -->
+  <div id="modal-post-session-signup" class="modal modal-overlay" style="display: none; z-index: 95;">
+    <div class="modal-dialog modal-content" style="max-width: 440px; text-align: center; background: #0a1533; border: 1px solid #1e3a6e; color: #ffffff; padding: 2.25rem 2rem; border-radius: 20px; box-shadow: 0 25px 60px rgba(0,0,0,0.65);">
+      <h3 style="font-size: 1.35rem; font-weight: 800; margin: 0 0 0.5rem 0; color: #ffffff;">Thanks for joining!</h3>
+      <p style="font-size: 0.86rem; color: #94a3b8; margin: 0 0 1rem 0; line-height: 1.55;">
+        Want to save your notes, access replays, or join cohorts on Rimostage? Create a free account in seconds.
+      </p>
+      <form id="form-post-event-feedback" style="text-align: left; margin-bottom: 1rem; background: #0f1c3f; padding: 0.85rem; border-radius: 12px; border: 1px solid #1e3a6e;">
+        <div style="font-size: 0.78rem; font-weight: 800; color: #93c5fd; margin-bottom: 0.4rem;">Quick Session Feedback</div>
+        <select id="post-fb-rating" class="form-control" style="margin-bottom: 0.4rem; background: #050d21; color: #fff; border-color: #1e3a6e; font-size: 0.8rem;">
+          <option value="5">5 - Excellent</option>
+          <option value="4">4 - Great</option>
+          <option value="3">3 - Good</option>
+          <option value="2">2 - Fair</option>
+          <option value="1">1 - Needs Work</option>
+        </select>
+        <input type="text" id="post-fb-comment" class="form-control" placeholder="Share a quick thought..." style="margin-bottom: 0.45rem; background: #050d21; color: #fff; border-color: #1e3a6e; font-size: 0.8rem;">
+        <button type="submit" class="btn btn-secondary btn-sm" style="width: 100%; border-radius: 999px;">Submit Feedback</button>
+      </form>
+      <div style="display: flex; flex-direction: column; gap: 0.65rem;">
+        <a href="/login.html?tab=signup" class="btn btn-primary" style="width: 100%; border-radius: 999px; font-weight: 800;">Create Free Account</a>
+        <button id="btn-skip-post-signup" type="button" class="btn btn-secondary" style="width: 100%; border-radius: 999px;">No Thanks, Exit</button>
       </div>
     </div>
   </div>

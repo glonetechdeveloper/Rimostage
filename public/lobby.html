@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Event Lobby — Rimostage</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+</head>
+<body>
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="/index.html" class="brand" title="Rimostage">
+        <img src="/logo.png" alt="Rimostage">
+      </a>
+      <div class="nav-actions">
+        <a id="lobby-back-link" href="/index.html" class="btn btn-secondary btn-sm">Event Page</a>
+      </div>
+    </header>
+  </div>
+
+  <main style="max-width: 680px; margin: 6.5rem auto 4rem auto; padding: 0 1.25rem; width: 100%; text-align: center;">
+    <div class="card" style="padding: 2.5rem 2rem; border-top: 6px solid var(--blue-primary);">
+      <span class="badge-role badge-student" style="margin-bottom: 0.75rem; display: inline-block;">PRE-EVENT LOBBY</span>
+      <h1 id="lobby-title" style="font-size: 1.75rem; font-weight: 900; color: var(--navy-dark); margin-bottom: 0.5rem;">Loading Event...</h1>
+      <p id="lobby-host-msg" style="color: var(--text-secondary); margin-bottom: 1.5rem; line-height: 1.6;">Welcome! Grab a seat while we count down to the live start.</p>
+
+      <div id="lobby-countdown" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; max-width: 440px; margin: 0 auto 1.75rem auto;">
+        <div style="background: var(--bg-input); padding: 0.85rem 0.5rem; border-radius: 12px; border: 1px solid var(--border-color);">
+          <div id="cd-days" style="font-size: 1.65rem; font-weight: 900; color: var(--blue-primary);">00</div>
+          <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">DAYS</div>
+        </div>
+        <div style="background: var(--bg-input); padding: 0.85rem 0.5rem; border-radius: 12px; border: 1px solid var(--border-color);">
+          <div id="cd-hours" style="font-size: 1.65rem; font-weight: 900; color: var(--blue-primary);">00</div>
+          <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">HRS</div>
+        </div>
+        <div style="background: var(--bg-input); padding: 0.85rem 0.5rem; border-radius: 12px; border: 1px solid var(--border-color);">
+          <div id="cd-mins" style="font-size: 1.65rem; font-weight: 900; color: var(--blue-primary);">00</div>
+          <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">MIN</div>
+        </div>
+        <div style="background: var(--bg-input); padding: 0.85rem 0.5rem; border-radius: 12px; border: 1px solid var(--border-color);">
+          <div id="cd-secs" style="font-size: 1.65rem; font-weight: 900; color: var(--blue-primary);">00</div>
+          <div style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">SEC</div>
+        </div>
+      </div>
+
+      <a id="btn-enter-lobby-room" href="#" class="btn btn-primary btn-lg" style="border-radius: 999px;">Enter Live Stage</a>
+    </div>
+  </main>
+
+  <script type="module" src="/js/lobby.js"></script>
+</body>
+</html>

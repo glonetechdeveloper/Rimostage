@@ -3,10 +3,58 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Rimostage — Platform for Live Classes, Dynamic Stages & Courses</title>
+  <title>Rimostage — Live Classes, Ticketed Events, Cohorts &amp; Replays</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="icon" type="image/png" href="/r.png">
   <link rel="manifest" href="manifest.json">
+  <style>
+    .pillar-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      max-width: 1140px;
+      margin: 2.5rem auto 0 auto;
+    }
+    .pillar-card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 1.25rem;
+      text-align: left;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .pillar-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-md);
+    }
+    .pillar-tag {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--blue-primary);
+      background: var(--blue-subtle);
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      margin-bottom: 0.55rem;
+    }
+    @media (max-width: 960px) {
+      .pillar-strip {
+        grid-template-columns: 1fr 1fr;
+      }
+      .showcase-split-2col {
+        grid-template-columns: 1fr !important;
+      }
+    }
+    @media (max-width: 560px) {
+      .pillar-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
 <body>
   <!-- Floating Capsule Navigation (Not attached to top) -->
@@ -19,10 +67,10 @@
 
       <!-- Desktop Navigation Links -->
       <nav class="nav-menu-desktop">
-        <a href="#showcase" class="nav-link-item">The Stage</a>
-        <a href="#features" class="nav-link-item">Features</a>
-        <a href="#showcase" class="nav-link-item">Dashboards</a>
-        <a href="#solutions" class="nav-link-item">Low-Bandwidth</a>
+        <a href="#showcase" class="nav-link-item">Live Room</a>
+        <a href="#features" class="nav-link-item">Ticketing &amp; Cohorts</a>
+        <a href="#showcase" class="nav-link-item">Storefronts</a>
+        <a href="#solutions" class="nav-link-item">Payouts</a>
       </nav>
 
       <!-- Desktop Action CTAs -->
@@ -95,19 +143,43 @@
     <div style="max-width: 1200px; margin: 0 auto; position: relative; z-index: 2;">
       <div class="reveal-on-scroll" style="text-align: center;">
         <h1 class="hero-title">
-          One platform for live classrooms, <span>dynamic stages</span> & replays
+          One platform for <span>live classes, events</span>, cohorts &amp; replays
         </h1>
         <p class="hero-subtitle">
-          Blend camera, screen share, and slide handouts into a single lightweight stream. Teach live, automate class recordings, and deliver high-definition replays to students on any network connection.
+          Start instant meetings with guest access, sell QR tickets for physical or online events, run structured cohorts with certificates, and receive automatic Paystack split payouts from your own storefront.
         </p>
 
         <div class="hero-actions">
           <a href="login.html?tab=signup&role=host" class="btn btn-primary btn-lg">
-            Start Teaching Free
+            Start Hosting Free
           </a>
           <a href="login.html?tab=signup&role=student" class="btn btn-secondary btn-lg">
-            Join as Student
+            Join as Learner
           </a>
+        </div>
+
+        <!-- 4 Core Platform Pillars -->
+        <div class="pillar-strip">
+          <div class="pillar-card">
+            <span class="pillar-tag">01 • Live Meetings</span>
+            <div style="font-weight: 800; font-size: 0.98rem; color: var(--navy-dark); margin-bottom: 0.25rem;">Live Room &amp; Stage</div>
+            <div style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">Instant meeting links, subscribe-only guest join, waiting room, polls, upvoted Q&amp;A, and live stage overlays.</div>
+          </div>
+          <div class="pillar-card">
+            <span class="pillar-tag">02 • Events &amp; QR</span>
+            <div style="font-weight: 800; font-size: 0.98rem; color: var(--navy-dark); margin-bottom: 0.25rem;">Ticketed Events</div>
+            <div style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">Online, physical &amp; hybrid tickets, guest checkout, unique QR codes, email delivery, and camera check-in scanner.</div>
+          </div>
+          <div class="pillar-card">
+            <span class="pillar-tag">03 • Learning</span>
+            <div style="font-weight: 800; font-size: 0.98rem; color: var(--navy-dark); margin-bottom: 0.25rem;">Cohorts &amp; Courses</div>
+            <div style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">Drip-released sections, quizzes, discussion threads, student progress tracking, and verifiable QR certificates.</div>
+          </div>
+          <div class="pillar-card">
+            <span class="pillar-tag">04 • Monetization</span>
+            <div style="font-weight: 800; font-size: 0.98rem; color: var(--navy-dark); margin-bottom: 0.25rem;">Storefronts &amp; Payouts</div>
+            <div style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5;">Custom creator page, Paystack split settlements, coupons, bundles, email broadcasts, and protected Mux replays.</div>
+          </div>
         </div>
       </div>
 
@@ -117,10 +189,10 @@
         <div class="product-showcase-container reveal-on-scroll delay-200" id="showcase">
           <!-- Switcher Tabs -->
           <div class="feature-tabs-bar">
-            <button class="feature-tab active" data-tab="tab-stage">Live Stage Studio</button>
-            <button class="feature-tab" data-tab="tab-host">Host Studio Dashboard</button>
-            <button class="feature-tab" data-tab="tab-student">Student Learning Space</button>
-            <button class="feature-tab" data-tab="tab-replay">Mux Replays & Synced Chat</button>
+            <button class="feature-tab active" data-tab="tab-stage">Live Room &amp; Stage</button>
+            <button class="feature-tab" data-tab="tab-host">Events &amp; QR Check-In</button>
+            <button class="feature-tab" data-tab="tab-student">Cohorts &amp; Certificates</button>
+            <button class="feature-tab" data-tab="tab-replay">Storefronts &amp; Replays</button>
           </div>
 
           <!-- Window Frame -->
@@ -133,206 +205,186 @@
             </div>
             <div class="window-title" id="window-title-text">
               <span class="badge-rec" style="font-size: 0.65rem; padding: 0.1rem 0.5rem;">LIVE</span>
-              <span>Rimostage Studio — Fullstack Architecture Masterclass</span>
+              <span>Rimostage Live Room — Zoom/Meet Controls + Broadcast Stage</span>
             </div>
-            <div style="font-size: 0.75rem; color: #64748b; font-family: var(--font-mono);">1280 × 720 • 25 FPS</div>
+            <div style="font-size: 0.75rem; color: #64748b; font-family: var(--font-mono);">/e/k9x4m2p8</div>
           </div>
 
-          <!-- 1. LIVE STAGE STUDIO MOCKUP -->
+          <!-- 1. LIVE ROOM & STAGE MOCKUP -->
           <div class="window-panel active" id="tab-stage">
-            <div style="display: grid; grid-template-columns: 1fr 300px; min-height: 440px; background: #030712;">
+            <div class="showcase-split-2col" style="display: grid; grid-template-columns: 1fr 310px; min-height: 430px; background: #050d21;">
               <!-- Left: Composited Stage Canvas Preview -->
-              <div style="padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; background: radial-gradient(circle at 50% 50%, #0c183a 0%, #030712 100%); position: relative;">
-                <!-- Stage Header Overlay -->
+              <div style="padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; background: radial-gradient(circle at 50% 50%, #0f1c3f 0%, #050d21 100%); position: relative;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                   <div style="display: flex; gap: 0.5rem; align-items: center;">
-                    <span class="badge-role badge-student" style="background: rgba(5, 150, 105, 0.2); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.4);">
-                      ACTIVE STAGE
+                    <span class="badge-role badge-student" style="background: rgba(220, 38, 38, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45);">
+                      LIVE STAGE
                     </span>
-                    <span style="font-size: 0.75rem; color: #94a3b8; background: rgba(255,255,255,0.08); padding: 0.2rem 0.6rem; border-radius: 9999px;">
-                      Dynacast 720p
+                    <span style="font-size: 0.75rem; color: #94a3b8; background: #0f1c3f; border: 1px solid #1e3a6e; padding: 0.2rem 0.65rem; border-radius: 9999px;">
+                      Guest Mode • Subscribe-Only
                     </span>
                   </div>
 
-                  <!-- Host PiP Camera Tile -->
-                  <div style="width: 150px; height: 92px; background: #1e293b; border-radius: 12px; border: 2.5px solid var(--blue-primary); box-shadow: 0 10px 25px rgba(0,0,0,0.6); overflow: hidden; position: relative;">
-                    <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #0f2b5c 0%, #1e4287 100%); color: #fff;">
-                      <div style="width: 28px; height: 28px; border-radius: 50%; background: #ffffff; color: #0f2b5c; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.8rem; margin-bottom: 0.25rem;">AL</div>
-                      <div style="font-size: 0.7rem; font-weight: 600;">Ada (Host)</div>
-                    </div>
+                  <div style="width: 145px; height: 88px; background: #0f1c3f; border-radius: 12px; border: 2px solid #2563eb; box-shadow: 0 10px 25px rgba(0,0,0,0.5); overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff;">
+                    <div style="width: 28px; height: 28px; border-radius: 50%; background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.78rem; margin-bottom: 0.2rem;">RS</div>
+                    <div style="font-size: 0.7rem; font-weight: 700;">Host Camera</div>
                   </div>
                 </div>
 
-                <!-- Composited Slide in Canvas Background -->
-                <div style="text-align: center; padding: 2rem 1rem;">
-                  <div style="font-size: 0.8rem; color: #60a5fa; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 0.6rem;">
-                    Single-Stream Browser Compositor
-                  </div>
-                  <h3 style="font-size: 2rem; font-weight: 800; color: #ffffff; margin-bottom: 0.75rem; letter-spacing: -0.01em;">
-                    Camera + Slides + Live Lower-Third
-                  </h3>
-                  <p style="color: #94a3b8; font-size: 0.95rem; max-width: 480px; margin: 0 auto; line-height: 1.5;">
-                    The host browser merges video, presentation, and notes into 1 video stream, drastically lowering student cellular bandwidth.
-                  </p>
+                <!-- On-Screen YouTube-style Definition Callout -->
+                <div style="background: rgba(10, 21, 51, 0.94); border: 1.5px solid #38bdf8; border-radius: 14px; padding: 1.15rem 1.35rem; max-width: 480px; margin: 1.5rem auto; box-shadow: 0 14px 32px rgba(0,0,0,0.45);">
+                  <div style="font-size: 0.68rem; font-weight: 800; color: #38bdf8; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 0.3rem;">LIVE DEFINITION CALLOUT</div>
+                  <div style="font-size: 1.15rem; font-weight: 900; color: #ffffff; margin-bottom: 0.3rem;">Single-Stream Stage Compositor</div>
+                  <div style="font-size: 0.84rem; color: #cbd5e1; line-height: 1.45;">Merges camera, screen share, and lower-thirds into one adaptive 720p stream for smooth mobile playback.</div>
                 </div>
 
-                <!-- Lower Third Overlay Banner -->
-                <div style="background: rgba(10, 21, 51, 0.92); border: 1px solid var(--blue-cobalt); border-radius: 10px; padding: 0.65rem 1.1rem; width: fit-content;">
-                  <div style="color: #ffffff; font-weight: 700; font-size: 0.9rem;">Ada Lovelace — Staff Systems Engineer</div>
-                  <div style="color: #94a3b8; font-size: 0.75rem;">Topic: Scalable WebRTC Architectures & LiveKit Cloud</div>
+                <div style="background: rgba(15, 28, 63, 0.92); border: 1px solid #1e3a6e; border-radius: 10px; padding: 0.6rem 1rem; width: fit-content;">
+                  <div style="color: #ffffff; font-weight: 800; font-size: 0.86rem;">Ada Lovelace — Host</div>
+                  <div style="color: #94a3b8; font-size: 0.74rem;">Product Architecture Workshop</div>
                 </div>
               </div>
 
-              <!-- Right: Live Chat & Handouts Panel -->
-              <div style="background: #060e22; border-left: 1px solid rgba(255, 255, 255, 0.08); padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; color: #fff;">
+              <!-- Right: Polls, Q&A & Chat Drawer -->
+              <div style="background: #0a1533; border-left: 1px solid #1e3a6e; padding: 1.15rem; display: flex; flex-direction: column; justify-content: space-between; color: #fff;">
                 <div>
-                  <div style="font-weight: 700; font-size: 0.85rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem; display: flex; justify-content: space-between; align-items: center;">
-                    <span>Live Class Chat</span>
-                    <span style="color: #34d399; font-size: 0.75rem;">34 Online</span>
+                  <div style="display: flex; gap: 0.35rem; border-bottom: 1px solid #1e3a6e; padding-bottom: 0.65rem; margin-bottom: 0.85rem; font-size: 0.74rem; font-weight: 800;">
+                    <span style="background: #0f1c3f; padding: 0.3rem 0.6rem; border-radius: 8px; color: #fff;">Polls &amp; Q&amp;A</span>
+                    <span style="color: #94a3b8; padding: 0.3rem 0.5rem;">Chat</span>
+                    <span style="color: #94a3b8; padding: 0.3rem 0.5rem;">People (34)</span>
                   </div>
-                  <div style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.85rem;">
-                    <div style="background: rgba(255,255,255,0.05); padding: 0.6rem; border-radius: 8px;">
-                      <div style="color: #60a5fa; font-weight: 700; font-size: 0.75rem;">Chinedu • 10:14 AM</div>
-                      <div style="color: #cbd5e1; font-size: 0.8rem; margin-top: 0.2rem;">Streams super fast on 3G here in Enugu!</div>
-                    </div>
-                    <div style="background: rgba(255,255,255,0.05); padding: 0.6rem; border-radius: 8px;">
-                      <div style="color: #34d399; font-weight: 700; font-size: 0.75rem;">Bolanle • 10:15 AM</div>
-                      <div style="color: #cbd5e1; font-size: 0.8rem; margin-top: 0.2rem;">The lower third overlay looks crisp.</div>
-                    </div>
-                    <div style="background: rgba(15, 43, 92, 0.4); border: 1px solid rgba(30, 66, 135, 0.5); padding: 0.6rem; border-radius: 8px;">
-                      <div style="color: #93c5fd; font-weight: 700; font-size: 0.7rem; text-transform: uppercase;">Handout Pushed</div>
-                      <div style="color: #ffffff; font-weight: 600; font-size: 0.8rem;">Architecture_Cheatsheet.pdf</div>
-                    </div>
+                  <div style="background: #0f1c3f; border: 1px solid #1e3a6e; border-radius: 10px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                    <div style="font-size: 0.78rem; font-weight: 800; margin-bottom: 0.45rem;">Live Poll: Ready for Q&amp;A?</div>
+                    <div style="background: rgba(37, 99, 235, 0.25); border-radius: 999px; padding: 0.3rem 0.65rem; font-size: 0.74rem; display: flex; justify-content: space-between; margin-bottom: 0.3rem;"><span>Yes, let's go</span><strong>82%</strong></div>
+                    <div style="background: rgba(255,255,255,0.06); border-radius: 999px; padding: 0.3rem 0.65rem; font-size: 0.74rem; display: flex; justify-content: space-between;"><span>One more example</span><strong>18%</strong></div>
+                  </div>
+                  <div style="background: #0f1c3f; border: 1px solid #1e3a6e; border-radius: 10px; padding: 0.7rem; font-size: 0.76rem;">
+                    <div style="display: flex; justify-content: space-between; color: #93c5fd; font-weight: 800; margin-bottom: 0.2rem;"><span>Q&amp;A • Chinedu</span><span>+14 Upvotes</span></div>
+                    <div style="color: #e2e8f0;">Can guests join without creating an account?</div>
                   </div>
                 </div>
-                <div style="background: rgba(255,255,255,0.08); border-radius: var(--radius-pill); padding: 0.5rem 0.85rem; font-size: 0.75rem; color: #94a3b8;">
-                  Ask a question in live chat...
+                <div style="background: #0f1c3f; border: 1px solid #1e3a6e; border-radius: 999px; padding: 0.48rem 0.85rem; font-size: 0.75rem; color: #94a3b8;">
+                  Ask a question or send a message...
                 </div>
               </div>
             </div>
 
             <!-- Stage Bottom Controls Bar -->
-            <div style="display: flex; justify-content: center; align-items: center; gap: 2rem; padding: 0.85rem; background: #04091a; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-              <div style="color: #94a3b8; font-size: 0.75rem; font-weight: 600;">Mic On</div>
-              <div style="color: #94a3b8; font-size: 0.75rem; font-weight: 600;">Cam On</div>
-              <div style="color: #60a5fa; font-size: 0.75rem; font-weight: 600;">Screen Shared</div>
-              <div style="color: #ef4444; font-size: 0.75rem; font-weight: 600;">Recording Active</div>
-              <div style="color: #94a3b8; font-size: 0.75rem; font-weight: 600;">Chat</div>
-              <div style="color: #ef4444; font-size: 0.75rem; font-weight: 600;">Leave Room</div>
+            <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1.25rem; padding: 0.8rem; background: #0a1533; border-top: 1px solid #1e3a6e; font-size: 0.75rem; font-weight: 700;">
+              <span style="color: #e2e8f0;">Mic</span>
+              <span style="color: #e2e8f0;">Camera</span>
+              <span style="color: #60a5fa;">Share Screen</span>
+              <span style="color: #e2e8f0;">Layout</span>
+              <span style="color: #e2e8f0;">React</span>
+              <span style="color: #e2e8f0;">Raise Hand</span>
+              <span style="color: #ef4444;">Leave</span>
             </div>
           </div>
 
-          <!-- 2. HOST STUDIO DASHBOARD MOCKUP -->
+          <!-- 2. EVENTS & QR CHECK-IN MOCKUP -->
           <div class="window-panel" id="tab-host" style="background: #f8fafc; padding: 2rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 0.75rem;">
               <div>
-                <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--navy-dark);">Instructor Studio</h3>
-                <div style="font-size: 0.85rem; color: var(--text-secondary);">Manage courses, schedule live classrooms, and monitor student replays</div>
+                <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Ticketing &amp; QR Check-In</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Sell tiered tickets with guest checkout and scan QR codes at the door.</div>
               </div>
               <div style="display: flex; gap: 0.6rem;">
-                <span class="btn btn-secondary btn-sm">+ Upload Lesson</span>
-                <span class="btn btn-primary btn-sm">+ Schedule Class</span>
+                <span class="btn btn-secondary btn-sm">Start Instant Meeting</span>
+                <span class="btn btn-primary btn-sm">+ Create Event</span>
               </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
+            <div class="showcase-split-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
               <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
-                  <strong style="color: var(--navy-dark); font-size: 1rem;">Session 4: System Architecture</strong>
-                  <span class="badge-role badge-student">LIVE NOW</span>
+                  <strong style="color: var(--navy-dark); font-size: 1rem;">Lagos Tech Founders Summit</strong>
+                  <span class="badge-role badge-student">HYBRID EVENT</span>
                 </div>
-                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem;">Fullstack Web Engineering • 34 Attendees</div>
+                <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.85rem;">Share Link: /e/7a9f2k1p • VIP &amp; Regular Tiers • Waitlist Ready</div>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 0.75rem; color: var(--text-muted);">Recording: Active</span>
-                  <span class="btn btn-primary btn-sm" style="padding: 0.35rem 0.85rem;">Enter Live Room &rarr;</span>
+                  <span style="font-size: 0.78rem; color: #059669; font-weight: 800;">142 Tickets Issued</span>
+                  <span class="btn btn-primary btn-sm">Open QR Scanner</span>
                 </div>
               </div>
 
               <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
-                  <strong style="color: var(--navy-dark); font-size: 1rem;">Session 5: LiveKit SFU Integration</strong>
-                  <span class="badge-role badge-host">SCHEDULED</span>
+                  <strong style="color: var(--navy-dark); font-size: 1rem;">Ticket: RIMO-TKT-A49F12</strong>
+                  <span class="badge-role badge-host" style="background: rgba(5,150,105,0.12); color: #059669;">CHECKED IN</span>
                 </div>
-                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.75rem;">Tomorrow at 4:00 PM • 48 Registered</div>
+                <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.85rem;">Guest Checkout • Email + QR Delivered • Private Online Join Token</div>
                 <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 0.75rem; color: var(--text-muted);">Recording: Active</span>
-                  <span class="btn btn-secondary btn-sm" style="padding: 0.35rem 0.85rem;">Edit Session</span>
+                  <span style="font-size: 0.78rem; color: var(--text-muted);">Duplicate scans blocked</span>
+                  <span class="btn btn-secondary btn-sm">Export CSV</span>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- 3. STUDENT LEARNING SPACE MOCKUP -->
+          <!-- 3. COHORTS & CERTIFICATES MOCKUP -->
           <div class="window-panel" id="tab-student" style="background: #f8fafc; padding: 2rem;">
-            <div style="margin-bottom: 1.5rem;">
-              <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--navy-dark);">My Learning Space</h3>
-              <div style="font-size: 0.85rem; color: var(--text-secondary);">Enrolled courses, upcoming live stages, and class handouts</div>
+            <div style="margin-bottom: 1.25rem;">
+              <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Cohorts, Drip Lessons &amp; Certificates</h3>
+              <div style="font-size: 0.85rem; color: var(--text-secondary);">Structured learning with completion tracking, quizzes, Q&amp;A threads, and verifiable certificates.</div>
             </div>
 
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem;">
+            <div class="showcase-split-2col" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem;">
               <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
-                <div class="badge-role badge-student" style="margin-bottom: 0.5rem; display: inline-block;">LIVE NOW</div>
-                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Distributed Systems 101</h4>
-                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 1rem;">Instructor: Dr. Amina Bello</div>
-                <span class="btn btn-primary btn-sm" style="width: 100%;">Join Live Class</span>
+                <div class="badge-role badge-student" style="margin-bottom: 0.5rem; display: inline-block;">85% COMPLETE</div>
+                <h4 style="font-size: 0.95rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Module 3: Split Payments</h4>
+                <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 1rem;">Drip-unlocked • Quiz Passed (92%)</div>
+                <span class="btn btn-primary btn-sm" style="width: 100%;">Continue Lesson</span>
               </div>
 
               <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
-                <div class="badge-role badge-host" style="margin-bottom: 0.5rem; display: inline-block;">ENROLLED</div>
-                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Modern Video WebRTC</h4>
-                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 1rem;">8 Video Lessons • 3 Replays</div>
-                <span class="btn btn-secondary btn-sm" style="width: 100%;">View Course Page</span>
+                <div class="badge-role badge-host" style="margin-bottom: 0.5rem; display: inline-block;">COHORT HOME</div>
+                <h4 style="font-size: 0.95rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">May Builders Cohort</h4>
+                <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 1rem;">Schedule, Announcements &amp; Peer Q&amp;A</div>
+                <span class="btn btn-secondary btn-sm" style="width: 100%;">Open Cohort</span>
               </div>
 
               <div style="background: #ffffff; border: 1.5px solid var(--border-color); border-radius: 14px; padding: 1.25rem;">
-                <div class="badge-role badge-host" style="margin-bottom: 0.5rem; display: inline-block;">ENROLLED</div>
-                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Cloud Backend Engineering</h4>
-                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 1rem;">Starts next Monday at 6:00 PM</div>
-                <span class="btn btn-secondary btn-sm" style="width: 100%;">Add to Calendar</span>
+                <div class="badge-role badge-host" style="margin-bottom: 0.5rem; display: inline-block; background: rgba(5,150,105,0.12); color: #059669;">VERIFIED</div>
+                <h4 style="font-size: 0.95rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Certificate of Completion</h4>
+                <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 1rem;">Code: RIMO-CERT-8F21C4 • PDF &amp; QR</div>
+                <span class="btn btn-secondary btn-sm" style="width: 100%;">Verify Certificate</span>
               </div>
             </div>
           </div>
 
-          <!-- 4. MUX REPLAY & SYNCED CHAT MOCKUP -->
-          <div class="window-panel" id="tab-replay" style="background: #030712; padding: 1.5rem; min-height: 440px;">
-            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.25rem;">
-              <!-- Left: Video Player Simulation -->
-              <div style="background: #081126; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); overflow: hidden; display: flex; flex-direction: column;">
-                <div style="flex: 1; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #0e1e47 0%, #030712 100%); color: #fff; min-height: 260px;">
-                  <div style="text-align: center;">
-                    <div style="width: 54px; height: 54px; border-radius: 50%; background: var(--blue-primary); display: flex; align-items: center; justify-content: center; font-size: 1.1rem; font-weight: 700; margin: 0 auto 0.5rem auto; box-shadow: 0 4px 15px rgba(15, 43, 92, 0.4);">PLAY</div>
-                    <div style="font-weight: 700; font-size: 1rem;">Mux Signed Video Playback</div>
-                    <div style="font-size: 0.75rem; color: #94a3b8;">Adaptive HLS Stream • Low Data Consumed</div>
+          <!-- 4. STOREFRONTS & MUX REPLAYS MOCKUP -->
+          <div class="window-panel" id="tab-replay" style="background: #050d21; padding: 1.5rem; min-height: 430px;">
+            <div class="showcase-split-2col" style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 1.25rem;">
+              <div style="background: #0a1533; border-radius: 12px; border: 1px solid #1e3a6e; overflow: hidden; display: flex; flex-direction: column;">
+                <div style="flex: 1; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #0f1c3f 0%, #050d21 100%); color: #fff; min-height: 250px; position: relative;">
+                  <div style="text-align: center; padding: 1rem;">
+                    <div style="width: 54px; height: 54px; border-radius: 50%; background: #2563eb; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 800; margin: 0 auto 0.65rem auto;">PLAY</div>
+                    <div style="font-weight: 800; font-size: 1rem;">Signed Mux Replay + Watermark</div>
+                    <div style="font-size: 0.78rem; color: #94a3b8; margin-top: 0.25rem;">One-click "Sell the Replay" • Concurrent stream protection</div>
                   </div>
+                  <div style="position: absolute; bottom: 14px; right: 16px; font-size: 0.72rem; color: rgba(255,255,255,0.4); font-weight: 700;">ada@example.com</div>
                 </div>
-                <!-- Player Timeline Bar -->
-                <div style="padding: 0.75rem 1rem; background: #050b1a; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; gap: 1rem; color: #94a3b8; font-size: 0.75rem;">
-                  <span>Play</span>
-                  <div style="flex: 1; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; position: relative;">
-                    <div style="width: 42%; height: 100%; background: var(--blue-primary); border-radius: 2px;"></div>
+                <div style="padding: 0.75rem 1rem; background: #050d21; border-top: 1px solid #1e3a6e; display: flex; align-items: center; gap: 1rem; color: #94a3b8; font-size: 0.75rem;">
+                  <span>Signed HLS</span>
+                  <div style="flex: 1; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px;">
+                    <div style="width: 48%; height: 100%; background: #2563eb; border-radius: 2px;"></div>
                   </div>
                   <span>14:28 / 45:10</span>
-                  <span>1080p Auto</span>
                 </div>
               </div>
 
-              <!-- Right: Synced Chat Timeline -->
-              <div style="background: #060e22; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); padding: 1rem; display: flex; flex-direction: column; color: #fff;">
-                <div style="font-weight: 700; font-size: 0.8rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.5rem; color: #60a5fa;">
-                  Synced Live Chat Replay
-                </div>
-                <div style="display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; font-size: 0.75rem;">
-                  <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
-                    <span style="color: #94a3b8;">[12:04]</span> <strong style="color: #60a5fa;">Tunde:</strong> Could you zoom in on slide 4?
+              <div style="background: #0a1533; border-radius: 12px; border: 1px solid #1e3a6e; padding: 1.15rem; display: flex; flex-direction: column; justify-content: space-between; color: #fff;">
+                <div>
+                  <div style="font-weight: 800; font-size: 0.85rem; color: #60a5fa; margin-bottom: 0.5rem;">Creator Storefront &amp; Split Payouts</div>
+                  <div style="background: #0f1c3f; border: 1px solid #1e3a6e; border-radius: 10px; padding: 0.75rem; margin-bottom: 0.65rem; font-size: 0.78rem;">
+                    <strong>rimostage.com/adaobi</strong>
+                    <div style="color: #94a3b8; margin-top: 0.2rem;">Branded storefront, embeddable buy button, mailing list &amp; affiliates</div>
                   </div>
-                  <div style="background: rgba(255,255,255,0.04); padding: 0.5rem; border-radius: 6px;">
-                    <span style="color: #94a3b8;">[13:10]</span> <strong style="color: #34d399;">Ada (Host):</strong> Zoomed in! Notice the event pipeline.
-                  </div>
-                  <div style="background: rgba(15, 43, 92, 0.4); border: 1px solid rgba(30, 66, 135, 0.5); padding: 0.5rem; border-radius: 6px;">
-                    <span style="color: #93c5fd; font-weight: 700;">[14:15] Handout Pushed</span>
-                    <div style="color: #ffffff;">LectureNotes_Part2.pdf</div>
+                  <div style="background: #0f1c3f; border: 1px solid #1e3a6e; border-radius: 10px; padding: 0.75rem; font-size: 0.78rem;">
+                    <strong>Paystack Subaccount Split</strong>
+                    <div style="color: #34d399; margin-top: 0.2rem;">Coupons, bundles, PWYW &amp; automated T+1 bank settlement</div>
                   </div>
                 </div>
+                <div style="font-size: 0.74rem; color: #94a3b8;">24h &amp; 1h idempotent email reminders included</div>
               </div>
             </div>
           </div>
@@ -457,16 +509,16 @@
   <!-- Deep Dark Blue CTA Banner -->
   <section class="cta-dark-blue-section" id="solutions">
     <div style="max-width: 800px; margin: 0 auto; position: relative; z-index: 2;" class="reveal-on-scroll">
-      <h2 class="cta-title">Ready to transform your live classes?</h2>
+      <h2 class="cta-title">Ready to host your next live class, event, or cohort?</h2>
       <p class="cta-subtitle">
-        Join instructors and learners using Rimostage for resilient, interactive live classrooms and high-definition replays.
+        Launch an instant meeting link, sell QR tickets, or build your creator storefront in minutes on Rimostage.
       </p>
       <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
         <a href="login.html?tab=signup&role=host" class="btn btn-primary btn-lg" style="background: #ffffff; color: var(--navy-dark);">
-          Start Teaching Free
+          Start Hosting Free
         </a>
         <a href="login.html?tab=signup&role=student" class="btn btn-secondary btn-lg" style="background: rgba(255,255,255,0.1); color: #ffffff; border-color: rgba(255,255,255,0.3);">
-          Explore Live Courses
+          Join as Learner
         </a>
       </div>
     </div>

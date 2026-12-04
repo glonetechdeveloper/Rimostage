@@ -1348,3 +1348,813 @@ DROP POLICY IF EXISTS "Authenticated users can create tickets" ON public.tickets
 CREATE POLICY "Authenticated users can create tickets" ON public.tickets
     FOR INSERT TO authenticated WITH CHECK (true);
 
+
+
+-- ============================================================================
+-- E1 MIGRATION: SHARE LINKS, EVENTS, EVENT TYPES & GUESTS
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.event_types (
+    code TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    requires_account BOOLEAN NOT NULL DEFAULT FALSE,
+    is_ticketed BOOLEAN NOT NULL DEFAULT FALSE,
+    is_physical BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.event_types (code, label, requires_account, is_ticketed, is_physical) VALUES
+    ('free_online', 'Free Online Event / Meeting', FALSE, FALSE, FALSE),
+    ('paid_online', 'Paid Online Event', FALSE, TRUE, FALSE),
+    ('physical', 'Physical Event', FALSE, TRUE, TRUE),
+    ('hybrid', 'Hybrid Event (In-Person + Online)', FALSE, TRUE, TRUE),
+    ('cohort', 'Cohort Program', TRUE, TRUE, FALSE),
+    ('instant_meeting', 'Instant Meeting', FALSE, FALSE, FALSE)
+ON CONFLICT (code) DO NOTHING;
+
+ALTER TABLE public.event_types ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read event_types" ON public.event_types;
+CREATE POLICY "Public read event_types" ON public.event_types
+    FOR SELECT TO anon, authenticated USING (true);
+
+CREATE TABLE IF NOT EXISTS public.events (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL DEFAULT 'free_online' REFERENCES public.event_types(code),
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    cover_image_url TEXT,
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ends_at TIMESTAMPTZ,
+    timezone TEXT DEFAULT 'UTC',
+    venue_name TEXT,
+    venue_address TEXT,
+    map_url TEXT,
+    livekit_room_name TEXT UNIQUE,
+    is_instant BOOLEAN DEFAULT FALSE,
+    waiting_room BOOLEAN DEFAULT FALSE,
+    is_locked BOOLEAN DEFAULT FALSE,
+    passcode_hash TEXT,
+    guest_chat_enabled BOOLEAN DEFAULT TRUE,
+    max_attendees INT DEFAULT 100,
+    record_enabled BOOLEAN DEFAULT TRUE,
+    status TEXT DEFAULT 'published',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_host_id ON public.events(host_id);
+CREATE INDEX IF NOT EXISTS idx_events_starts_at ON public.events(starts_at);
+
+ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read published events" ON public.events;
+CREATE POLICY "Public read published events" ON public.events
+    FOR SELECT TO anon, authenticated USING (status <> 'cancelled');
+
+DROP POLICY IF EXISTS "Hosts manage own events" ON public.events;
+CREATE POLICY "Hosts manage own events" ON public.events
+    FOR ALL TO authenticated USING (auth.uid() = host_id) WITH CHECK (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.share_links (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    slug TEXT UNIQUE NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_share_links_slug ON public.share_links(slug);
+CREATE INDEX IF NOT EXISTS idx_share_links_target ON public.share_links(target_type, target_id);
+
+ALTER TABLE public.share_links ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Hosts view own share links" ON public.share_links;
+CREATE POLICY "Hosts view own share links" ON public.share_links
+    FOR SELECT TO authenticated USING (auth.uid() = created_by);
+
+DROP POLICY IF EXISTS "Hosts manage own share links" ON public.share_links;
+CREATE POLICY "Hosts manage own share links" ON public.share_links
+    FOR ALL TO authenticated USING (auth.uid() = created_by) WITH CHECK (auth.uid() = created_by);
+
+CREATE TABLE IF NOT EXISTS public.guests (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL,
+    email TEXT,
+    guest_token TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'admitted',
+    can_publish BOOLEAN NOT NULL DEFAULT FALSE,
+    ip_hash TEXT,
+    joined_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_guests_event_id ON public.guests(event_id);
+CREATE INDEX IF NOT EXISTS idx_guests_token ON public.guests(guest_token);
+
+ALTER TABLE public.guests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Hosts view guests for own events" ON public.guests;
+CREATE POLICY "Hosts view guests for own events" ON public.guests
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = guests.event_id AND e.host_id = auth.uid()));
+
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS waiting_room BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS passcode_hash TEXT;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS guest_chat_enabled BOOLEAN DEFAULT TRUE;
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS max_attendees INT DEFAULT 100;
+
+
+-- ============================================================================
+-- E2 MIGRATION: TICKETING, TIERS, REGISTRATIONS, WAITLIST & CHECK-IN
+-- ============================================================================
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS registration_questions JSONB DEFAULT '[]'::jsonb;
+
+CREATE TABLE IF NOT EXISTS public.ticket_tiers (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    price_kobo BIGINT NOT NULL DEFAULT 0,
+    quantity INT NOT NULL DEFAULT 100,
+    quantity_sold INT NOT NULL DEFAULT 0,
+    per_person_limit INT NOT NULL DEFAULT 5,
+    sale_start TIMESTAMPTZ,
+    sale_end TIMESTAMPTZ,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ticket_tiers_event_id ON public.ticket_tiers(event_id);
+ALTER TABLE public.ticket_tiers ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read active ticket_tiers" ON public.ticket_tiers;
+CREATE POLICY "Public read active ticket_tiers" ON public.ticket_tiers
+    FOR SELECT TO anon, authenticated USING (is_active = TRUE);
+
+DROP POLICY IF EXISTS "Hosts manage own event ticket_tiers" ON public.ticket_tiers;
+CREATE POLICY "Hosts manage own event ticket_tiers" ON public.ticket_tiers
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = ticket_tiers.event_id AND e.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.events e WHERE e.id = ticket_tiers.event_id AND e.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.registrations (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    tier_id UUID REFERENCES public.ticket_tiers(id) ON DELETE SET NULL,
+    buyer_name TEXT NOT NULL,
+    buyer_email TEXT NOT NULL,
+    answers JSONB DEFAULT '{}'::jsonb,
+    reference TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_registrations_event_id ON public.registrations(event_id);
+ALTER TABLE public.registrations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Hosts view registrations for own events" ON public.registrations;
+CREATE POLICY "Hosts view registrations for own events" ON public.registrations
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = registrations.event_id AND e.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.waitlist (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    tier_id UUID REFERENCES public.ticket_tiers(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    notified_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_waitlist_event_id ON public.waitlist(event_id);
+ALTER TABLE public.waitlist ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Hosts view waitlist for own events" ON public.waitlist;
+CREATE POLICY "Hosts view waitlist for own events" ON public.waitlist
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = waitlist.event_id AND e.host_id = auth.uid()));
+
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS event_id UUID REFERENCES public.events(id) ON DELETE SET NULL;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS tier_id UUID REFERENCES public.ticket_tiers(id) ON DELETE SET NULL;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS tier_name TEXT;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS qr_code TEXT;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS join_token TEXT;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS checked_in_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS transferred_from TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_tickets_event_id ON public.tickets(event_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_qr_code ON public.tickets(qr_code);
+CREATE INDEX IF NOT EXISTS idx_tickets_join_token ON public.tickets(join_token);
+
+
+-- ============================================================================
+-- E3 MIGRATION: SPLIT PAYOUTS, COUPONS, BUNDLES, SUBSCRIPTIONS
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+    key TEXT PRIMARY KEY,
+    platform_fee_percent NUMERIC NOT NULL DEFAULT 10,
+    platform_fee_fixed_kobo BIGINT NOT NULL DEFAULT 0,
+    default_currency TEXT NOT NULL DEFAULT 'NGN',
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.platform_settings (key, platform_fee_percent, platform_fee_fixed_kobo, default_currency)
+VALUES ('default', 10, 0, 'NGN')
+ON CONFLICT (key) DO NOTHING;
+
+ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read platform_settings" ON public.platform_settings;
+CREATE POLICY "Public read platform_settings" ON public.platform_settings
+    FOR SELECT TO anon, authenticated USING (true);
+
+CREATE TABLE IF NOT EXISTS public.coupons (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    code TEXT UNIQUE NOT NULL,
+    discount_type TEXT NOT NULL DEFAULT 'percentage',
+    discount_value BIGINT NOT NULL DEFAULT 0,
+    max_uses INT,
+    used_count INT NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ,
+    item_type TEXT,
+    item_id TEXT,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_coupons_code ON public.coupons(code);
+ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts manage own coupons" ON public.coupons;
+CREATE POLICY "Hosts manage own coupons" ON public.coupons
+    FOR ALL TO authenticated USING (auth.uid() = host_id) WITH CHECK (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.bundles (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    price_kobo BIGINT NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'NGN',
+    items JSONB DEFAULT '[]'::jsonb,
+    is_pwyw BOOLEAN DEFAULT FALSE,
+    min_price_kobo BIGINT DEFAULT 0,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.bundles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read active bundles" ON public.bundles;
+CREATE POLICY "Public read active bundles" ON public.bundles
+    FOR SELECT TO anon, authenticated USING (active = TRUE);
+DROP POLICY IF EXISTS "Hosts manage own bundles" ON public.bundles;
+CREATE POLICY "Hosts manage own bundles" ON public.bundles
+    FOR ALL TO authenticated USING (auth.uid() = host_id) WITH CHECK (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.subscriptions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    plan_name TEXT NOT NULL,
+    interval TEXT NOT NULL DEFAULT 'monthly',
+    amount_kobo BIGINT NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'NGN',
+    paystack_plan_code TEXT,
+    paystack_subscription_code TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    current_period_end TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user_id ON public.subscriptions(user_id);
+ALTER TABLE public.subscriptions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users view own subscriptions" ON public.subscriptions;
+CREATE POLICY "Users view own subscriptions" ON public.subscriptions
+    FOR SELECT TO authenticated USING (auth.uid() = user_id OR auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.payouts (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    payment_id UUID,
+    reference TEXT,
+    gross_amount_kobo BIGINT NOT NULL DEFAULT 0,
+    platform_fee_kobo BIGINT NOT NULL DEFAULT 0,
+    processing_fee_kobo BIGINT NOT NULL DEFAULT 0,
+    net_host_kobo BIGINT NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'NGN',
+    fee_bearer TEXT NOT NULL DEFAULT 'host',
+    subaccount_code TEXT,
+    status TEXT NOT NULL DEFAULT 'settled',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payouts_host_id ON public.payouts(host_id);
+ALTER TABLE public.payouts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts view own payouts" ON public.payouts;
+CREATE POLICY "Hosts view own payouts" ON public.payouts
+    FOR SELECT TO authenticated USING (auth.uid() = host_id);
+
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS fee_bearer TEXT DEFAULT 'host';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS preferred_currency TEXT DEFAULT 'NGN';
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS coupon_code TEXT;
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS discount_kobo BIGINT DEFAULT 0;
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS platform_fee_kobo BIGINT DEFAULT 0;
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS processing_fee_kobo BIGINT DEFAULT 0;
+ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS fee_bearer TEXT DEFAULT 'host';
+
+
+-- ============================================================================
+-- E4 MIGRATION: COHORTS, SECTIONS, LESSONS, QUIZZES, PROGRESS & CERTIFICATES
+-- ============================================================================
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS start_date TIMESTAMPTZ;
+ALTER TABLE public.cohorts ADD COLUMN IF NOT EXISTS end_date TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS public.sections (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sections_course_id ON public.sections(course_id);
+ALTER TABLE public.sections ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read sections" ON public.sections;
+CREATE POLICY "Public read sections" ON public.sections FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "Hosts manage own course sections" ON public.sections;
+CREATE POLICY "Hosts manage own course sections" ON public.sections
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = sections.course_id AND c.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = sections.course_id AND c.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.lessons (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    section_id UUID REFERENCES public.sections(id) ON DELETE CASCADE,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    lesson_type TEXT NOT NULL DEFAULT 'text',
+    content_text TEXT DEFAULT '',
+    file_url TEXT,
+    video_id TEXT,
+    session_id TEXT,
+    unlock_at TIMESTAMPTZ,
+    require_previous BOOLEAN NOT NULL DEFAULT FALSE,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_lessons_course_id ON public.lessons(course_id);
+ALTER TABLE public.lessons ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read lessons metadata" ON public.lessons;
+CREATE POLICY "Public read lessons metadata" ON public.lessons FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "Hosts manage own lessons" ON public.lessons;
+CREATE POLICY "Hosts manage own lessons" ON public.lessons
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = lessons.course_id AND c.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = lessons.course_id AND c.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.lesson_progress (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    lesson_id UUID REFERENCES public.lessons(id) ON DELETE CASCADE,
+    completed BOOLEAN NOT NULL DEFAULT TRUE,
+    completed_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(user_id, lesson_id)
+);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_user_course ON public.lesson_progress(user_id, course_id);
+ALTER TABLE public.lesson_progress ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage own lesson progress" ON public.lesson_progress;
+CREATE POLICY "Users manage own lesson progress" ON public.lesson_progress
+    FOR ALL TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Hosts view student progress" ON public.lesson_progress;
+CREATE POLICY "Hosts view student progress" ON public.lesson_progress
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = lesson_progress.course_id AND c.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.quizzes (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    lesson_id UUID REFERENCES public.lessons(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    questions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    passing_score INT NOT NULL DEFAULT 70,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.quizzes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read quizzes" ON public.quizzes;
+CREATE POLICY "Public read quizzes" ON public.quizzes FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Hosts manage own quizzes" ON public.quizzes;
+CREATE POLICY "Hosts manage own quizzes" ON public.quizzes
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = quizzes.course_id AND c.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = quizzes.course_id AND c.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.quiz_submissions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    quiz_id UUID REFERENCES public.quizzes(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    answers JSONB DEFAULT '[]'::jsonb,
+    score INT NOT NULL DEFAULT 0,
+    passed BOOLEAN NOT NULL DEFAULT FALSE,
+    submitted_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.quiz_submissions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage own quiz submissions" ON public.quiz_submissions;
+CREATE POLICY "Users manage own quiz submissions" ON public.quiz_submissions
+    FOR ALL TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+CREATE TABLE IF NOT EXISTS public.assignments (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    lesson_id UUID REFERENCES public.lessons(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    instructions TEXT DEFAULT '',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.assignments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Authenticated read assignments" ON public.assignments;
+CREATE POLICY "Authenticated read assignments" ON public.assignments FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Hosts manage own assignments" ON public.assignments;
+CREATE POLICY "Hosts manage own assignments" ON public.assignments
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = assignments.course_id AND c.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.courses c WHERE c.id = assignments.course_id AND c.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.assignment_submissions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    assignment_id UUID REFERENCES public.assignments(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    submission_text TEXT DEFAULT '',
+    submission_url TEXT,
+    grade INT,
+    feedback TEXT,
+    status TEXT NOT NULL DEFAULT 'submitted',
+    submitted_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.assignment_submissions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage own assignment submissions" ON public.assignment_submissions;
+CREATE POLICY "Users manage own assignment submissions" ON public.assignment_submissions
+    FOR ALL TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+CREATE TABLE IF NOT EXISTS public.certificates (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    certificate_code TEXT UNIQUE NOT NULL,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    recipient_name TEXT NOT NULL,
+    course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
+    course_title TEXT NOT NULL,
+    host_name TEXT DEFAULT 'Rimostage Instructor',
+    issued_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(user_id, course_id)
+);
+CREATE INDEX IF NOT EXISTS idx_certificates_code ON public.certificates(certificate_code);
+ALTER TABLE public.certificates ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public verify certificates" ON public.certificates;
+CREATE POLICY "Public verify certificates" ON public.certificates FOR SELECT TO anon, authenticated USING (true);
+
+CREATE TABLE IF NOT EXISTS public.discussions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    author_name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    parent_id UUID,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_discussions_target ON public.discussions(target_type, target_id);
+ALTER TABLE public.discussions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Authenticated read discussions" ON public.discussions;
+CREATE POLICY "Authenticated read discussions" ON public.discussions FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated post discussions" ON public.discussions;
+CREATE POLICY "Authenticated post discussions" ON public.discussions
+    FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+
+
+-- ============================================================================
+-- E5 MIGRATION: LIVE POLLS, Q&A UPVOTES, CO-HOSTS & POST-EVENT FEEDBACK
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.polls (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    options JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_polls_room_id ON public.polls(room_id);
+ALTER TABLE public.polls ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read polls" ON public.polls;
+CREATE POLICY "Public read polls" ON public.polls FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated create polls" ON public.polls;
+CREATE POLICY "Authenticated create polls" ON public.polls FOR INSERT TO authenticated WITH CHECK (true);
+
+CREATE TABLE IF NOT EXISTS public.poll_votes (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    poll_id UUID REFERENCES public.polls(id) ON DELETE CASCADE,
+    voter_id TEXT NOT NULL,
+    option_index INT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(poll_id, voter_id)
+);
+ALTER TABLE public.poll_votes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read poll_votes" ON public.poll_votes;
+CREATE POLICY "Public read poll_votes" ON public.poll_votes FOR SELECT TO anon, authenticated USING (true);
+
+CREATE TABLE IF NOT EXISTS public.qa_questions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    question_text TEXT NOT NULL,
+    upvotes INT NOT NULL DEFAULT 0,
+    upvoter_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_answered BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_qa_questions_room_id ON public.qa_questions(room_id);
+ALTER TABLE public.qa_questions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read qa_questions" ON public.qa_questions;
+CREATE POLICY "Public read qa_questions" ON public.qa_questions FOR SELECT TO anon, authenticated USING (true);
+
+CREATE TABLE IF NOT EXISTS public.cohosts (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    invite_token TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT,
+    status TEXT NOT NULL DEFAULT 'invited',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.cohosts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts manage cohosts for own events" ON public.cohosts;
+CREATE POLICY "Hosts manage cohosts for own events" ON public.cohosts
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = cohosts.event_id AND e.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.events e WHERE e.id = cohosts.event_id AND e.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.event_feedback (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    respondent_name TEXT DEFAULT 'Attendee',
+    rating INT NOT NULL DEFAULT 5,
+    comment TEXT DEFAULT '',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.event_feedback ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read event_feedback" ON public.event_feedback;
+CREATE POLICY "Public read event_feedback" ON public.event_feedback FOR SELECT TO authenticated USING (true);
+
+
+-- ============================================================================
+-- E6 MIGRATION: STOREFRONT, SUBSCRIBERS, BROADCASTS, REMINDERS, AFFILIATES
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.host_profiles (
+    host_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+    slug TEXT UNIQUE NOT NULL,
+    display_name TEXT,
+    tagline TEXT DEFAULT '',
+    bio TEXT DEFAULT '',
+    logo_url TEXT,
+    banner_url TEXT,
+    accent_color TEXT DEFAULT '#0f2b5c',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_host_profiles_slug ON public.host_profiles(slug);
+ALTER TABLE public.host_profiles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public read host_profiles" ON public.host_profiles;
+CREATE POLICY "Public read host_profiles" ON public.host_profiles FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "Hosts manage own storefront" ON public.host_profiles;
+CREATE POLICY "Hosts manage own storefront" ON public.host_profiles
+    FOR ALL TO authenticated USING (auth.uid() = host_id) WITH CHECK (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.email_subscribers (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    name TEXT DEFAULT '',
+    consent BOOLEAN NOT NULL DEFAULT TRUE,
+    opt_out_token TEXT UNIQUE NOT NULL,
+    unsubscribed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(host_id, email)
+);
+ALTER TABLE public.email_subscribers ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts view own subscribers" ON public.email_subscribers;
+CREATE POLICY "Hosts view own subscribers" ON public.email_subscribers FOR SELECT TO authenticated USING (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.email_broadcasts (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    target_type TEXT DEFAULT 'subscribers',
+    target_id TEXT,
+    subject TEXT NOT NULL,
+    body_html TEXT NOT NULL,
+    sent_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.email_broadcasts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts view own broadcasts" ON public.email_broadcasts;
+CREATE POLICY "Hosts view own broadcasts" ON public.email_broadcasts
+    FOR ALL TO authenticated USING (auth.uid() = host_id) WITH CHECK (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.email_reminders (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    recipient_email TEXT NOT NULL,
+    reminder_type TEXT NOT NULL,
+    sent_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE(event_id, recipient_email, reminder_type)
+);
+ALTER TABLE public.email_reminders ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts view reminders for own events" ON public.email_reminders;
+CREATE POLICY "Hosts view reminders for own events" ON public.email_reminders
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = email_reminders.event_id AND e.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.referrals (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    referrer_code TEXT UNIQUE NOT NULL,
+    referrer_name TEXT NOT NULL,
+    referrer_email TEXT,
+    commission_percent NUMERIC NOT NULL DEFAULT 10,
+    clicks INT NOT NULL DEFAULT 0,
+    conversions INT NOT NULL DEFAULT 0,
+    earned_kobo BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.referrals ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts manage own referrals" ON public.referrals;
+CREATE POLICY "Hosts manage own referrals" ON public.referrals
+    FOR ALL TO authenticated USING (auth.uid() = host_id) WITH CHECK (auth.uid() = host_id);
+
+CREATE TABLE IF NOT EXISTS public.analytics_events (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    host_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    item_type TEXT,
+    item_id TEXT,
+    amount_kobo BIGINT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_host_id ON public.analytics_events(host_id);
+ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts view own analytics" ON public.analytics_events;
+CREATE POLICY "Hosts view own analytics" ON public.analytics_events FOR SELECT TO authenticated USING (auth.uid() = host_id);
+
+
+-- ============================================================================
+-- E7 MIGRATION: ADMIN PANEL, REPORTS, AUDIT LOGS & CONCURRENT STREAM LIMITS
+-- ============================================================================
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS public.reports (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    reporter_email TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Admins read reports" ON public.reports;
+CREATE POLICY "Admins read reports" ON public.reports
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));
+
+CREATE TABLE IF NOT EXISTS public.active_streams (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    playback_id TEXT NOT NULL,
+    session_token TEXT NOT NULL,
+    last_heartbeat TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(user_id, session_token)
+);
+CREATE INDEX IF NOT EXISTS idx_active_streams_user_id ON public.active_streams(user_id);
+ALTER TABLE public.active_streams ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage own active_streams" ON public.active_streams;
+CREATE POLICY "Users manage own active_streams" ON public.active_streams
+    FOR ALL TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    admin_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT,
+    target_id TEXT,
+    details JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Admins read audit logs" ON public.admin_audit_logs;
+CREATE POLICY "Admins read audit logs" ON public.admin_audit_logs
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));
+
+
+-- ============================================================================
+-- E2 HARDENING MIGRATION: SIGNED QR VERSIONS, ATOMIC RESERVATIONS & SCANNERS
+-- ============================================================================
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS view_token TEXT;
+ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS qr_version INT NOT NULL DEFAULT 1;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_view_token ON public.tickets(view_token);
+
+CREATE TABLE IF NOT EXISTS public.ticket_reservations (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    tier_id UUID REFERENCES public.ticket_tiers(id) ON DELETE CASCADE,
+    buyer_email TEXT NOT NULL,
+    quantity INT NOT NULL DEFAULT 1,
+    reference TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'reserved',
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_res_tier_status ON public.ticket_reservations(tier_id, status, expires_at);
+ALTER TABLE public.ticket_reservations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts view reservations for own events" ON public.ticket_reservations;
+CREATE POLICY "Hosts view reservations for own events" ON public.ticket_reservations
+    FOR SELECT TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = ticket_reservations.event_id AND e.host_id = auth.uid()));
+
+CREATE TABLE IF NOT EXISTS public.scanner_links (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    token TEXT UNIQUE NOT NULL,
+    staff_name TEXT NOT NULL DEFAULT 'Door Staff',
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_scanner_links_token ON public.scanner_links(token);
+ALTER TABLE public.scanner_links ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hosts manage scanner links for own events" ON public.scanner_links;
+CREATE POLICY "Hosts manage scanner links for own events" ON public.scanner_links
+    FOR ALL TO authenticated
+    USING (EXISTS (SELECT 1 FROM public.events e WHERE e.id = scanner_links.event_id AND e.host_id = auth.uid()))
+    WITH CHECK (EXISTS (SELECT 1 FROM public.events e WHERE e.id = scanner_links.event_id AND e.host_id = auth.uid()));
+
+CREATE OR REPLACE FUNCTION public.reserve_ticket_tier(
+    p_event_id UUID,
+    p_tier_id UUID,
+    p_buyer_email TEXT,
+    p_quantity INT,
+    p_reference TEXT,
+    p_hold_minutes INT DEFAULT 10
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_tier RECORD;
+    v_reserved_qty INT;
+    v_existing_buyer_qty INT;
+    v_remaining INT;
+    v_email TEXT := LOWER(TRIM(p_buyer_email));
+BEGIN
+    IF p_quantity IS NULL OR p_quantity < 1 THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid quantity');
+    END IF;
+
+    SELECT * INTO v_tier FROM public.ticket_tiers WHERE id = p_tier_id AND event_id = p_event_id FOR UPDATE;
+    IF NOT FOUND OR NOT v_tier.is_active THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Ticket tier not found or inactive');
+    END IF;
+    IF v_tier.sale_start IS NOT NULL AND v_tier.sale_start > NOW() THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Ticket sales have not started yet');
+    END IF;
+    IF v_tier.sale_end IS NOT NULL AND v_tier.sale_end < NOW() THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Ticket sales have ended');
+    END IF;
+
+    UPDATE public.ticket_reservations SET status = 'expired' WHERE tier_id = p_tier_id AND status = 'reserved' AND expires_at < NOW();
+    SELECT COALESCE(SUM(quantity), 0) INTO v_reserved_qty FROM public.ticket_reservations WHERE tier_id = p_tier_id AND status = 'reserved' AND expires_at >= NOW();
+
+    SELECT (
+        COALESCE((SELECT SUM(quantity) FROM public.tickets WHERE tier_id = p_tier_id AND LOWER(buyer_email) = v_email AND status IN ('valid', 'used')), 0) +
+        COALESCE((SELECT SUM(quantity) FROM public.ticket_reservations WHERE tier_id = p_tier_id AND LOWER(buyer_email) = v_email AND status = 'reserved' AND expires_at >= NOW()), 0)
+    ) INTO v_existing_buyer_qty;
+
+    IF (v_existing_buyer_qty + p_quantity) > COALESCE(v_tier.per_person_limit, 5) THEN
+        RETURN jsonb_build_object('ok', false, 'error', format('Per-person limit (%s) exceeded for %s', COALESCE(v_tier.per_person_limit, 5), v_email));
+    END IF;
+
+    v_remaining := GREATEST(0, COALESCE(v_tier.quantity, 0) - COALESCE(v_tier.quantity_sold, 0) - v_reserved_qty);
+    IF v_remaining < p_quantity THEN
+        RETURN jsonb_build_object('ok', false, 'soldOut', v_remaining <= 0, 'remaining', v_remaining, 'error', CASE WHEN v_remaining <= 0 THEN 'Sold out! Join the waitlist.' ELSE format('Only %s ticket(s) remaining.', v_remaining) END);
+    END IF;
+
+    INSERT INTO public.ticket_reservations (event_id, tier_id, buyer_email, quantity, reference, status, expires_at)
+    VALUES (p_event_id, p_tier_id, v_email, p_quantity, p_reference, 'reserved', NOW() + make_interval(mins => p_hold_minutes));
+
+    RETURN jsonb_build_object('ok', true, 'price_kobo', v_tier.price_kobo, 'tier_name', v_tier.name, 'remaining', v_remaining - p_quantity);
+END;
+$$;

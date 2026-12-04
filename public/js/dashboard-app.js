@@ -13,6 +13,563 @@ let currentRole = 'student';
 let activeView = 'overview';
 let currentRoleMode = 'learner';
 
+async function setupEventsAndShareLinks() {
+  const hostGrid = document.getElementById('host-events-grid');
+  const instantBtn = document.getElementById('btn-start-instant-meeting');
+  const openCreateBtn = document.getElementById('btn-open-create-event');
+  const createModal = document.getElementById('modal-create-event');
+  const closeCreateBtn = document.getElementById('btn-close-create-event');
+  const cancelCreateBtn = document.getElementById('btn-cancel-create-event');
+  const createForm = document.getElementById('form-create-event');
+  const evtTypeSelect = document.getElementById('evt-type');
+  const venueFields = document.getElementById('evt-venue-fields');
+  const coverFileInput = document.getElementById('evt-cover-file');
+
+  let activeShareSlug = null;
+  let activeShareActive = true;
+
+  const openShareModal = ({ title, url, slug, active = true, hostRoomUrl = null }) => {
+    const modal = document.getElementById('modal-share-qr');
+    if (!modal) return;
+    activeShareSlug = slug;
+    activeShareActive = active;
+
+    document.getElementById('share-qr-title').textContent = title || 'Shareable Link & QR';
+    document.getElementById('share-qr-url-input').value = url;
+
+    const qrBox = document.getElementById('share-qr-canvas');
+    if (qrBox) {
+      qrBox.innerHTML = '';
+      if (window.QRCode) {
+        new window.QRCode(qrBox, { text: url, width: 156, height: 156, colorDark: '#050d21', colorLight: '#ffffff' });
+      }
+    }
+
+    const toggleBtn = document.getElementById('btn-toggle-share-link');
+    if (toggleBtn) toggleBtn.textContent = active ? 'Disable Link' : 'Enable Link';
+
+    const enterHostBtn = document.getElementById('btn-enter-event-host');
+    if (enterHostBtn) {
+      if (hostRoomUrl) {
+        enterHostBtn.href = hostRoomUrl;
+        enterHostBtn.style.display = 'inline-flex';
+      } else {
+        enterHostBtn.style.display = 'none';
+      }
+    }
+
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+  };
+
+  document.getElementById('btn-close-share-qr')?.addEventListener('click', () => {
+    const modal = document.getElementById('modal-share-qr');
+    if (modal) {
+      modal.style.display = 'none';
+      modal.classList.remove('active');
+    }
+  });
+
+  document.getElementById('btn-copy-qr-url')?.addEventListener('click', async () => {
+    const input = document.getElementById('share-qr-url-input');
+    const btn = document.getElementById('btn-copy-qr-url');
+    if (!input) return;
+    await navigator.clipboard.writeText(input.value).catch(() => {});
+    if (btn) {
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+    }
+  });
+
+  document.getElementById('btn-regenerate-share-link')?.addEventListener('click', async () => {
+    if (!activeShareSlug) return;
+    const { res, data } = await apiFetch(`/api/links/${encodeURIComponent(activeShareSlug)}/regenerate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUser?.user?.id })
+    });
+    if (res.ok && data.slug) {
+      const fullUrl = `${window.location.origin}${data.path}`;
+      openShareModal({ title: document.getElementById('share-qr-title')?.textContent, url: fullUrl, slug: data.slug, active: true });
+      loadHostEvents();
+    } else {
+      alert(data?.error || 'Could not regenerate link.');
+    }
+  });
+
+  document.getElementById('btn-toggle-share-link')?.addEventListener('click', async () => {
+    if (!activeShareSlug) return;
+    const { res, data } = await apiFetch(`/api/links/${encodeURIComponent(activeShareSlug)}/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: currentUser?.user?.id, active: !activeShareActive })
+    });
+    if (res.ok && data.link) {
+      activeShareActive = data.link.active;
+      const toggleBtn = document.getElementById('btn-toggle-share-link');
+      if (toggleBtn) toggleBtn.textContent = activeShareActive ? 'Disable Link' : 'Enable Link';
+      loadHostEvents();
+    }
+  });
+
+  async function loadHostEvents() {
+    if (!hostGrid || !currentUser?.user?.id) return;
+    hostGrid.innerHTML = '<div class="card" style="grid-column: 1 / -1; color: var(--text-muted);">Loading events...</div>';
+    try {
+      const { res, data } = await apiFetch(`/api/events/host/${encodeURIComponent(currentUser.user.id)}`);
+      const events = (res.ok && Array.isArray(data.events)) ? data.events : [];
+      if (events.length === 0) {
+        hostGrid.innerHTML = `
+          <div class="card" style="grid-column: 1 / -1; text-align: center; padding: 1.75rem; border: 1px dashed var(--border-color);">
+            <div style="font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">No events yet</div>
+            <div style="font-size: 0.85rem; color: var(--text-secondary);">Click "Start Instant Meeting" or "+ Create Event" to generate a shareable link and QR code.</div>
+          </div>
+        `;
+        return;
+      }
+
+      hostGrid.innerHTML = events.map(ev => {
+        const shareUrl = `${window.location.origin}/e/${ev.slug}`;
+        const hostRoomUrl = `/room.html?eventId=${encodeURIComponent(ev.id)}&room=${encodeURIComponent(ev.livekit_room_name)}&host=true`;
+        const isOnline = !['physical'].includes(ev.event_type);
+        return `
+          <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.85rem;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+                <span class="badge-role badge-student">${escapeHtml(ev.event_type.replace('_', ' '))}</span>
+                <span style="font-size: 0.72rem; font-weight: 800; color: ${ev.share_active === false ? '#dc2626' : '#059669'};">
+                  ${ev.share_active === false ? 'Link Disabled' : 'Link Active'}
+                </span>
+              </div>
+              <div style="font-weight: 800; font-size: 1rem; color: var(--navy-dark);">${escapeHtml(ev.title)}</div>
+              <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">
+                ${new Date(ev.starts_at).toLocaleString()}
+              </div>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end;">
+              <button type="button" class="btn btn-secondary btn-sm btn-manage-evt-tickets" data-id="${escapeHtml(ev.id)}" data-title="${escapeHtml(ev.title)}">Tickets</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-open-share-qr" data-title="${escapeHtml(ev.title)}" data-url="${escapeHtml(shareUrl)}" data-slug="${escapeHtml(ev.slug)}" data-active="${ev.share_active !== false}" data-host-url="${isOnline ? escapeHtml(hostRoomUrl) : ''}">Share / QR</button>
+              ${isOnline ? `<a href="${escapeHtml(hostRoomUrl)}" class="btn btn-primary btn-sm">Start / Enter</a>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      hostGrid.querySelectorAll('.btn-open-share-qr').forEach(btn => {
+        btn.addEventListener('click', () => {
+          openShareModal({
+            title: btn.dataset.title,
+            url: btn.dataset.url,
+            slug: btn.dataset.slug,
+            active: btn.dataset.active === 'true',
+            hostRoomUrl: btn.dataset.hostUrl || null
+          });
+        });
+      });
+
+      hostGrid.querySelectorAll('.btn-manage-evt-tickets').forEach(btn => {
+        btn.addEventListener('click', () => openEventTicketsModal(btn.dataset.id, btn.dataset.title));
+      });
+    } catch (err) {
+      hostGrid.innerHTML = `<div class="card" style="grid-column: 1 / -1; text-align: center; padding: 1.5rem; color: var(--text-secondary);">Unable to load events right now. Make sure the server is running and E1 tables are created.</div>`;
+    }
+  }
+
+  instantBtn?.addEventListener('click', async () => {
+    instantBtn.disabled = true;
+    instantBtn.textContent = 'Starting...';
+    try {
+      const { res, data } = await apiFetch('/api/events/instant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostId: currentUser?.user?.id,
+          title: `${currentUser?.profile?.full_name || 'Host'}'s Instant Meeting`
+        })
+      });
+      if (!res.ok) throw new Error(data?.error || 'Could not start instant meeting');
+      openShareModal({
+        title: 'Instant Meeting Ready',
+        url: data.shareUrl || `${window.location.origin}${data.sharePath}`,
+        slug: data.shareLink?.slug,
+        active: true,
+        hostRoomUrl: data.hostRoomUrl
+      });
+      loadHostEvents();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      instantBtn.disabled = false;
+      instantBtn.textContent = 'Start Instant Meeting';
+    }
+  });
+
+  const closeCreateModal = () => {
+    if (createModal) {
+      createModal.style.display = 'none';
+      createModal.classList.remove('active');
+    }
+  };
+  openCreateBtn?.addEventListener('click', () => {
+    if (createModal) {
+      createModal.style.display = 'flex';
+      createModal.classList.add('active');
+    }
+  });
+  closeCreateBtn?.addEventListener('click', closeCreateModal);
+  cancelCreateBtn?.addEventListener('click', closeCreateModal);
+
+  evtTypeSelect?.addEventListener('change', () => {
+    const isPhys = ['physical', 'hybrid'].includes(evtTypeSelect.value);
+    if (venueFields) venueFields.style.display = isPhys ? 'block' : 'none';
+  });
+
+  coverFileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const statusEl = document.getElementById('evt-cover-status');
+    const url = await uploadImageFile(file, statusEl);
+    if (url) {
+      document.getElementById('evt-cover-url').value = url;
+      if (statusEl) statusEl.textContent = 'Cover image uploaded!';
+    }
+  });
+
+  createForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submitBtn = document.getElementById('btn-submit-create-event');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Creating...';
+    try {
+      const startsLocal = document.getElementById('evt-starts-at').value;
+      const { res, data } = await apiFetch('/api/events/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostId: currentUser?.user?.id,
+          eventType: evtTypeSelect?.value || 'free_online',
+          title: document.getElementById('evt-title').value.trim(),
+          description: document.getElementById('evt-desc').value.trim(),
+          startsAt: startsLocal ? new Date(startsLocal).toISOString() : new Date().toISOString(),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          maxAttendees: parseInt(document.getElementById('evt-max-attendees').value, 10) || 100,
+          venueName: document.getElementById('evt-venue-name').value.trim() || null,
+          venueAddress: document.getElementById('evt-venue-address').value.trim() || null,
+          mapUrl: document.getElementById('evt-map-url').value.trim() || null,
+          coverImageUrl: document.getElementById('evt-cover-url').value || null,
+          passcode: document.getElementById('evt-passcode').value.trim() || null,
+          waitingRoom: Boolean(document.getElementById('evt-waiting-room').checked),
+          guestChatEnabled: Boolean(document.getElementById('evt-guest-chat').checked)
+        })
+      });
+      if (!res.ok) throw new Error(data?.error || 'Could not create event');
+      closeCreateModal();
+      createForm.reset();
+      openShareModal({
+        title: data.event?.title,
+        url: data.shareUrl || `${window.location.origin}${data.sharePath}`,
+        slug: data.shareLink?.slug,
+        active: true,
+        hostRoomUrl: ['physical'].includes(data.event?.event_type)
+          ? null
+          : `/room.html?eventId=${encodeURIComponent(data.event.id)}&room=${encodeURIComponent(data.event.livekit_room_name)}&host=true`
+      });
+      loadHostEvents();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Create & Get Share Link';
+    }
+  });
+
+  let activeTicketsEventId = null;
+
+  async function openEventTicketsModal(eventId, title) {
+    activeTicketsEventId = eventId;
+    const modal = document.getElementById('modal-event-tickets');
+    if (!modal) return;
+    document.getElementById('evt-tickets-modal-title').textContent = `Tickets: ${title || 'Event'}`;
+    document.getElementById('btn-open-checkin-scanner').href = `/checkin.html?eventId=${encodeURIComponent(eventId)}`;
+    document.getElementById('btn-export-attendees-csv').href = `/api/events/${encodeURIComponent(eventId)}/attendees?format=csv`;
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+    await refreshEventTicketsModal();
+  }
+
+  async function refreshEventTicketsModal() {
+    if (!activeTicketsEventId) return;
+    const tiersEl = document.getElementById('evt-tiers-list');
+    const attEl = document.getElementById('evt-attendees-list');
+
+    const [tRes, aRes] = await Promise.all([
+      apiFetch(`/api/events/${encodeURIComponent(activeTicketsEventId)}/tiers`),
+      apiFetch(`/api/events/${encodeURIComponent(activeTicketsEventId)}/attendees`)
+    ]);
+
+    const tiers = tRes.data?.tiers || [];
+    if (tiersEl) {
+      tiersEl.innerHTML = tiers.length === 0
+        ? '<div style="font-size:0.82rem; color:var(--text-muted);">No tiers yet. Add one above.</div>'
+        : tiers.map(t => `<div style="display:flex; justify-content:space-between; padding:0.45rem 0; border-bottom:1px solid var(--border-color); font-size:0.84rem;"><strong>${escapeHtml(t.name)}</strong><span>${t.price_kobo > 0 ? formatPrice(t.price_kobo) : 'FREE'} • ${t.quantity_sold || 0}/${t.quantity} sold</span></div>`).join('');
+    }
+
+    const statusFilter = document.getElementById('evt-attendee-filter')?.value || 'all';
+    const rawTickets = aRes.data?.tickets || [];
+    const tickets = statusFilter === 'all' ? rawTickets : rawTickets.filter(t => t.status === statusFilter);
+    if (attEl) {
+      attEl.innerHTML = tickets.length === 0
+        ? '<div style="font-size:0.82rem; color:var(--text-muted);">No tickets issued yet.</div>'
+        : tickets.map(t => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.55rem 0; border-bottom:1px solid var(--border-color); font-size:0.82rem; flex-wrap:wrap;">
+            <div>
+              <strong>${escapeHtml(t.buyer_name || 'Guest')}</strong> (${escapeHtml(t.buyer_email || '')})<br>
+              <span style="color:var(--text-muted);">${escapeHtml(t.ticket_code)} • ${escapeHtml(t.tier_name || 'General')} • ${escapeHtml(t.status)}</span>
+            </div>
+            <div style="display:flex; gap:0.35rem;">
+              <button type="button" class="btn btn-secondary btn-sm btn-resend-tkt" data-id="${escapeHtml(t.id)}" style="font-size:0.72rem; padding:0.15rem 0.5rem;">Resend</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-transfer-tkt" data-id="${escapeHtml(t.id)}" style="font-size:0.72rem; padding:0.15rem 0.5rem;">Transfer</button>
+              ${t.status !== 'refunded' ? `<button type="button" class="btn btn-danger btn-sm btn-refund-tkt" data-id="${escapeHtml(t.id)}" style="font-size:0.72rem; padding:0.15rem 0.5rem;">Refund</button>` : ''}
+            </div>
+          </div>
+        `).join('');
+
+      attEl.querySelectorAll('.btn-resend-tkt').forEach(b => b.addEventListener('click', async () => {
+        await apiFetch(`/api/tickets/${encodeURIComponent(b.dataset.id)}/resend`, { method: 'POST' });
+        alert('Ticket email resent.');
+      }));
+      attEl.querySelectorAll('.btn-transfer-tkt').forEach(b => b.addEventListener('click', async () => {
+        const newName = prompt('New attendee full name:');
+        const newEmail = prompt('New attendee email:');
+        if (!newName || !newEmail) return;
+        await apiFetch(`/api/tickets/${encodeURIComponent(b.dataset.id)}/transfer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ newName, newEmail })
+        });
+        refreshEventTicketsModal();
+      }));
+      attEl.querySelectorAll('.btn-refund-tkt').forEach(b => b.addEventListener('click', async () => {
+        if (!confirm('Refund and revoke this ticket? Waitlist will be notified.')) return;
+        await apiFetch(`/api/tickets/${encodeURIComponent(b.dataset.id)}/refund`, { method: 'POST' });
+        refreshEventTicketsModal();
+      }));
+    }
+  }
+
+  document.getElementById('btn-close-evt-tickets')?.addEventListener('click', () => {
+    const m = document.getElementById('modal-event-tickets');
+    if (m) { m.style.display = 'none'; m.classList.remove('active'); }
+  });
+
+  document.getElementById('evt-attendee-filter')?.addEventListener('change', refreshEventTicketsModal);
+
+  document.getElementById('btn-invite-door-staff')?.addEventListener('click', async () => {
+    if (!activeTicketsEventId) return;
+    const staffName = prompt('Door staff name:', 'Gate Staff');
+    if (!staffName) return;
+    const { res, data } = await apiFetch(`/api/events/${encodeURIComponent(activeTicketsEventId)}/scanners`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ staffName })
+    });
+    if (res.ok && data.scannerUrl) {
+      await navigator.clipboard.writeText(data.scannerUrl).catch(() => {});
+      alert('Scan-only door staff link copied:\n' + data.scannerUrl);
+    }
+  });
+
+  document.getElementById('form-add-ticket-tier')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!activeTicketsEventId) return;
+    const priceNgn = parseFloat(document.getElementById('tier-price-ngn').value) || 0;
+    const { res, data } = await apiFetch(`/api/events/${encodeURIComponent(activeTicketsEventId)}/tiers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('tier-name-input').value.trim(),
+        priceKobo: Math.round(priceNgn * 100),
+        quantity: parseInt(document.getElementById('tier-qty-input').value, 10) || 50,
+        perPersonLimit: parseInt(document.getElementById('tier-limit-input')?.value, 10) || 5
+      })
+    });
+    if (!res.ok) return alert(data?.error || 'Could not add tier');
+    document.getElementById('form-add-ticket-tier').reset();
+    refreshEventTicketsModal();
+  });
+
+  loadHostEvents();
+}
+
+async function setupE3PaymentsAndCoupons() {
+  const feeSelect = document.getElementById('payout-fee-bearer-select');
+  const couponForm = document.getElementById('form-create-coupon');
+  const couponsList = document.getElementById('host-coupons-list');
+  const ledgerEl = document.getElementById('host-payouts-ledger');
+  const summaryEl = document.getElementById('payout-ledger-summary');
+  const hostId = currentUser?.user?.id;
+  if (!hostId) return;
+
+  if (feeSelect) {
+    if (currentUser?.profile?.fee_bearer) feeSelect.value = currentUser.profile.fee_bearer;
+    feeSelect.addEventListener('change', async () => {
+      await apiFetch('/api/payouts/fee-bearer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostId, feeBearer: feeSelect.value })
+      });
+    });
+  }
+
+  async function loadCoupons() {
+    if (!couponsList) return;
+    try {
+      const { res, data } = await apiFetch(`/api/coupons/host/${encodeURIComponent(hostId)}`);
+      const coupons = (res.ok && data.coupons) ? data.coupons : [];
+      if (coupons.length === 0) {
+        couponsList.innerHTML = '<div style="font-size:0.84rem; color:var(--text-muted);">No coupons created yet.</div>';
+        return;
+      }
+      couponsList.innerHTML = coupons.map(c => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0; border-bottom:1px solid var(--border-color); font-size:0.85rem;">
+          <div><strong>${escapeHtml(c.code)}</strong> — ${c.discount_type === 'fixed' ? formatPrice(c.discount_value) : `${c.discount_value}% off`}</div>
+          <span style="color:var(--text-secondary);">${c.used_count || 0}${c.max_uses ? `/${c.max_uses}` : ''} used</span>
+        </div>
+      `).join('');
+    } catch (_) {
+      couponsList.innerHTML = '<div style="font-size:0.84rem; color:var(--text-muted);">No coupons created yet.</div>';
+    }
+  }
+
+  async function loadPayoutLedger() {
+    if (!ledgerEl) return;
+    try {
+      const { res, data } = await apiFetch(`/api/payouts/history/${encodeURIComponent(hostId)}`);
+      const payouts = (res.ok && data.payouts) ? data.payouts : [];
+      if (summaryEl) {
+        summaryEl.textContent = `Net Settled: ${formatPrice(data.totalNetKobo || 0)}`;
+      }
+      if (payouts.length === 0) {
+        ledgerEl.innerHTML = '<div style="font-size:0.84rem; color:var(--text-muted);">No split settlements recorded yet.</div>';
+        return;
+      }
+      ledgerEl.innerHTML = payouts.map(p => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:0.55rem 0; border-bottom:1px solid var(--border-color); font-size:0.84rem;">
+          <div><strong>${escapeHtml(p.reference)}</strong><br><span style="color:var(--text-muted);">Fee bearer: ${escapeHtml(p.fee_bearer)} • Platform fee: ${formatPrice(p.platform_fee_kobo)}</span></div>
+          <strong style="color:#059669;">+${formatPrice(p.net_host_kobo)}</strong>
+        </div>
+      `).join('');
+    } catch (_) {
+      ledgerEl.innerHTML = '<div style="font-size:0.84rem; color:var(--text-muted);">No split settlements recorded yet.</div>';
+    }
+  }
+
+  couponForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const type = document.getElementById('cpn-type').value;
+    const rawVal = parseInt(document.getElementById('cpn-value').value, 10) || 0;
+    const maxUses = document.getElementById('cpn-max-uses').value;
+    const { res, data } = await apiFetch('/api/coupons/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId,
+        code: document.getElementById('cpn-code').value.trim(),
+        discountType: type,
+        discountValue: type === 'fixed' ? rawVal * 100 : rawVal,
+        maxUses: maxUses ? parseInt(maxUses, 10) : null
+      })
+    });
+    if (!res.ok) return alert(data?.error || 'Could not create coupon');
+    couponForm.reset();
+    loadCoupons();
+  });
+
+  loadCoupons();
+  loadPayoutLedger();
+}
+
+async function setupE6GrowthTools() {
+  const hostId = currentUser?.user?.id;
+  if (!hostId) return;
+
+  const sfForm = document.getElementById('form-e6-storefront');
+  const bcForm = document.getElementById('form-e6-broadcast');
+  const analyticsEl = document.getElementById('e6-analytics-pills');
+
+  try {
+    const { res, data } = await apiFetch(`/api/analytics/host/${encodeURIComponent(hostId)}`);
+    if (res.ok && analyticsEl) {
+      analyticsEl.innerHTML = `
+        <span class="badge-role badge-student">Views: ${data.views || 0}</span>
+        <span class="badge-role badge-student">Conv: ${data.conversionRate || 0}%</span>
+        <span class="badge-role badge-student">Replay Views: ${data.replayViews || 0}</span>
+      `;
+    }
+  } catch (_) {}
+
+  sfForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { res, data } = await apiFetch('/api/storefront/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId,
+        slug: document.getElementById('sf-input-slug').value.trim(),
+        displayName: document.getElementById('sf-input-name').value.trim(),
+        tagline: document.getElementById('sf-input-tagline').value.trim()
+      })
+    });
+    const msg = document.getElementById('sf-save-msg');
+    if (msg) {
+      msg.style.display = 'block';
+      msg.style.color = res.ok ? '#059669' : '#dc2626';
+      msg.textContent = res.ok ? `Saved! Live at ${data.storefrontUrl}` : (data.error || 'Could not save');
+    }
+  });
+
+  document.getElementById('btn-copy-embed-snippet')?.addEventListener('click', async () => {
+    const slug = document.getElementById('sf-input-slug')?.value.trim() || 'rimostage';
+    const url = `${window.location.origin}/${slug}`;
+    const snippet = `<a href="${url}" target="_blank" style="display:inline-block;background:#0f2b5c;color:#fff;padding:12px 22px;border-radius:999px;font-family:sans-serif;font-weight:700;text-decoration:none;">Join / Buy on Rimostage</a>`;
+    await navigator.clipboard.writeText(snippet).catch(() => {});
+    alert('Embeddable HTML button snippet copied to clipboard!');
+  });
+
+  bcForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { res, data } = await apiFetch('/api/broadcasts/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId,
+        subject: document.getElementById('bc-subject').value.trim(),
+        bodyText: document.getElementById('bc-body').value.trim()
+      })
+    });
+    const msg = document.getElementById('bc-send-msg');
+    if (msg) {
+      msg.style.display = 'block';
+      msg.style.color = res.ok ? '#059669' : '#dc2626';
+      msg.textContent = res.ok ? `Broadcast sent to ${data.sentCount || 0} subscriber(s).` : (data.error || 'Failed');
+    }
+  });
+
+  document.getElementById('btn-e6-create-referral')?.addEventListener('click', async () => {
+    const name = prompt('Affiliate / Partner Name:');
+    if (!name) return;
+    const pct = prompt('Commission %:', '10') || '10';
+    const { res, data } = await apiFetch('/api/referrals/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hostId, referrerName: name, commissionPercent: parseFloat(pct) || 10 })
+    });
+    if (res.ok && data.referral) {
+      alert(`Referral code created: ${data.referral.referrer_code}`);
+    }
+  });
+}
+
 // Helper: Escape HTML
 function escapeHtml(str) {
   if (!str) return '';
@@ -64,6 +621,9 @@ export async function initDashboardApp() {
   setupHostPayoutSettings();
   setupWalletManager();
   setupNotificationsManager();
+  setupEventsAndShareLinks();
+  setupE3PaymentsAndCoupons();
+  setupE6GrowthTools();
 
   // Load initial view from URL hash or default to overview
   const hash = window.location.hash.replace('#', '') || 'overview';

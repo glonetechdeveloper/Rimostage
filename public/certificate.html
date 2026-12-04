@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Certificate Verification — Rimostage</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/png" href="/r.png">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <style>
+    .cert-frame {
+      background: #ffffff;
+      border: 8px double var(--blue-primary);
+      border-radius: 18px;
+      padding: 3rem 2.5rem;
+      text-align: center;
+      box-shadow: var(--shadow-lg);
+      position: relative;
+    }
+    @media print {
+      .navbar-floating-wrapper, .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      main { margin: 0 !important; padding: 0 !important; max-width: 100% !important; }
+      .cert-frame { box-shadow: none !important; border-width: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="/index.html" class="brand" title="Rimostage">
+        <img src="/logo.png" alt="Rimostage">
+      </a>
+      <div class="nav-actions">
+        <button id="btn-print-cert" type="button" class="btn btn-primary btn-sm">Print / Save PDF</button>
+      </div>
+    </header>
+  </div>
+
+  <main style="max-width: 820px; margin: 6.5rem auto 4rem auto; padding: 0 1.25rem; width: 100%;">
+    <div id="cert-loading" class="card" style="text-align: center; padding: 2.5rem;">
+      <div style="font-weight: 800; color: var(--navy-dark);">Verifying certificate...</div>
+    </div>
+
+    <div id="cert-error" class="card" style="display: none; text-align: center; padding: 2.5rem;">
+      <h2 style="color: var(--navy-dark); font-weight: 800;">Certificate Not Found</h2>
+      <p style="color: var(--text-secondary);">The certificate verification code is invalid or does not exist.</p>
+      <a href="/index.html" class="btn btn-primary">Return Home</a>
+    </div>
+
+    <div id="cert-frame" class="cert-frame" style="display: none;">
+      <img src="/logo.png" alt="Rimostage" style="height: 36px; margin-bottom: 1rem;">
+      <div style="font-size: 0.78rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue-primary); margin-bottom: 0.5rem;">Certificate of Completion</div>
+      <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 0.5rem;">This certifies that</p>
+      <h1 id="cert-recipient" style="font-size: 2.2rem; font-weight: 900; color: var(--navy-dark); margin: 0.25rem 0 0.75rem 0;"></h1>
+      <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 0.4rem;">has successfully completed the program</p>
+      <h2 id="cert-course" style="font-size: 1.45rem; font-weight: 800; color: var(--blue-primary); margin: 0 0 1.5rem 0;"></h2>
+
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1.5rem; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color); text-align: left;">
+        <div>
+          <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Instructor</div>
+          <strong id="cert-host" style="color: var(--navy-dark);"></strong>
+          <div id="cert-date" style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 0.25rem;"></div>
+          <div style="font-size: 0.76rem; color: #059669; font-weight: 800; margin-top: 0.35rem;">Verified: <span id="cert-code" style="font-family: var(--font-mono);"></span></div>
+        </div>
+        <div id="cert-qr" style="padding: 0.45rem; background: #fff; border: 1px solid var(--border-color); border-radius: 8px;"></div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="/js/certificate.js"></script>
+</body>
+</html>
