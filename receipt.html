@@ -110,7 +110,7 @@
     const type = params.get('type') || 'transaction';
     const typeEl = document.getElementById('receipt-type');
     if (typeEl) {
-      const labels = { deposit: 'Wallet Deposit', withdrawal: 'Wallet Withdrawal', enrollment: 'Course Enrollment', payout: 'Instructor Payout', payment: 'Live Stage Access' };
+      const labels = { enrollment: 'Course Enrollment', payout: 'Direct Bank Payout', payment: 'Live Stage Access', ticket: 'Event Ticket' };
       typeEl.textContent = labels[type] || type.charAt(0).toUpperCase() + type.slice(1);
       typeEl.className = `value type-${type}`;
     }
@@ -118,7 +118,7 @@
     set('receipt-ref', params.get('ref') || params.get('id') || 'REF-' + Date.now());
     set('receipt-name', params.get('name') || 'Rimostage User');
     set('receipt-email', params.get('email') || '—');
-    set('receipt-desc', params.get('desc') || 'Wallet Balance Transaction');
+    set('receipt-desc', params.get('desc') || 'Rimostage Payment Transaction');
     
     const dateStr = params.get('date') ? new Date(params.get('date')).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : new Date().toLocaleString('en-NG');
     set('receipt-date', dateStr);

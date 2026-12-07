@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="css/styles.css">
   <link rel="icon" type="image/png" href="/r.png">
   <link rel="manifest" href="manifest.json">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
   <div class="dashboard-app-wrapper" id="dashboard-wrapper">
@@ -110,20 +111,7 @@
 
         <div class="sidebar-section-title">Finance &amp; Account</div>
 
-        <button class="sidebar-nav-button" data-view="wallet" title="My Wallet &amp; Earnings" id="nav-btn-wallet">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <rect x="2" y="4" width="20" height="16" rx="2"></rect>
-            <path d="M16 12h.01"></path>
-            <path d="M2 10h20"></path>
-          </svg>
-          <span class="sidebar-item-label">My Wallet</span>
-          <span class="badge-role badge-student sidebar-tag" id="sidebar-wallet-pill" style="margin-left: auto; font-size: 0.7rem; font-weight: 700; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;">₦0.00</span>
-          <span class="wallet-eye-toggle-btn" onclick="window.toggleWalletVisibility(event)" title="Toggle Balance" style="margin-left: 4px; padding: 2px; color: currentColor; opacity: 0.75; cursor: pointer; display: inline-flex; align-items: center; flex-shrink: 0;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          </span>
-        </button>
-
-        <button class="sidebar-nav-button" data-view="billing" title="Billing &amp; Receipts">
+        <button class="sidebar-nav-button" data-view="billing" title="Payments &amp; Receipts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <rect x="2" y="4" width="20" height="16" rx="2"></rect>
             <line x1="2" y1="10" x2="22" y2="10"></line>
@@ -201,15 +189,6 @@
         </div>
 
         <div class="topbar-right">
-          <div class="topbar-chip-btn wallet-topbar-pill" style="display: inline-flex; align-items: center; gap: 0.35rem; background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--navy-dark); font-weight: 700; padding: 0.35rem 0.65rem; border-radius: var(--radius-pill);">
-            <span onclick="window.openWalletModal()" title="View Wallet Balance" style="display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M16 12h.01"></path><path d="M2 10h20"></path></svg>
-              <span class="wallet-balance-display" style="max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">₦0.00</span>
-            </span>
-            <button type="button" class="wallet-eye-toggle-btn" onclick="window.toggleWalletVisibility(event)" title="Toggle Balance Visibility" style="background: transparent; border: none; padding: 2px 4px; color: var(--text-secondary); cursor: pointer; display: inline-flex; align-items: center; border-radius: 4px;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-            </button>
-          </div>
           <div class="notif-bell-container" style="position: relative; display: inline-flex; align-items: center;">
             <button id="topbar-notif-btn" class="notif-bell-btn" title="Notifications" onclick="window.toggleNotificationPanel()">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -342,6 +321,72 @@
                   <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                 </svg>
               </div>
+            </div>
+          </div>
+
+          <!-- Recent Activity & Continue Where You Left Off -->
+          <div style="margin-bottom: 2.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 0.75rem; flex-wrap: wrap;">
+              <div>
+                <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Recent Activity</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Jump back into the last live meet, course video, or replay you opened.</div>
+              </div>
+              <button id="btn-clear-recent-activity" class="btn btn-secondary btn-sm" type="button" style="display: none;">Clear History</button>
+            </div>
+            <div id="overview-recent-activity-grid" class="grid">
+              <!-- Loaded via dashboard-app.js -->
+            </div>
+          </div>
+
+          <!-- Host Quick Actions: Instant Meeting & Events (E1) -->
+          <div class="host-only-element" style="margin-bottom: 2.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 0.75rem; flex-wrap: wrap;">
+              <div>
+                <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Events &amp; Instant Meetings</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Start an instant meeting or publish a shareable event link with guest join.</div>
+              </div>
+              <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">
+                <button id="btn-start-instant-meeting" class="btn btn-secondary btn-sm" type="button">Start Instant Meeting</button>
+                <button id="btn-open-create-event" class="btn btn-primary btn-sm" type="button">+ Create Event</button>
+              </div>
+            </div>
+            <div id="host-events-grid" class="grid">
+              <!-- Loaded via dashboard-app.js -->
+            </div>
+          </div>
+
+          <!-- Host Growth: Storefront, Embeds, Broadcasts, Affiliates & Analytics (E6) -->
+          <div class="host-only-element" style="margin-bottom: 2.5rem; background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 1.75rem; box-shadow: var(--shadow-sm);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+              <div>
+                <h3 style="font-size: 1.2rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Storefront, Broadcasts &amp; Growth</h3>
+                <div style="font-size: 0.84rem; color: var(--text-secondary);">Customize your public creator link, embed buy buttons, email subscribers, and track referrals.</div>
+              </div>
+              <div id="e6-analytics-pills" style="display: flex; gap: 0.5rem; flex-wrap: wrap; font-size: 0.78rem; font-weight: 800;"></div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
+              <form id="form-e6-storefront" style="display: flex; flex-direction: column; gap: 0.6rem;">
+                <strong style="font-size: 0.9rem; color: var(--navy-dark);">Public Storefront URL</strong>
+                <input type="text" id="sf-input-slug" class="form-control" placeholder="your-name (e.g. adaobi)" required>
+                <input type="text" id="sf-input-name" class="form-control" placeholder="Display Name">
+                <input type="text" id="sf-input-tagline" class="form-control" placeholder="Tagline">
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                  <button type="submit" class="btn btn-primary btn-sm">Save Storefront</button>
+                  <button type="button" id="btn-copy-embed-snippet" class="btn btn-secondary btn-sm">Copy Embed Button</button>
+                </div>
+                <div id="sf-save-msg" style="font-size: 0.8rem; font-weight: 700; color: #059669; display: none;"></div>
+              </form>
+
+              <form id="form-e6-broadcast" style="display: flex; flex-direction: column; gap: 0.6rem;">
+                <strong style="font-size: 0.9rem; color: var(--navy-dark);">Email Broadcast &amp; Affiliates</strong>
+                <input type="text" id="bc-subject" class="form-control" placeholder="Broadcast email subject" required>
+                <textarea id="bc-body" class="form-control" rows="2" placeholder="Announcement message to your mailing list..." required></textarea>
+                <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                  <button type="submit" class="btn btn-primary btn-sm">Send Broadcast</button>
+                  <button type="button" id="btn-e6-create-referral" class="btn btn-secondary btn-sm">+ Create Referral Link</button>
+                </div>
+                <div id="bc-send-msg" style="font-size: 0.8rem; font-weight: 700; color: #059669; display: none;"></div>
+              </form>
             </div>
           </div>
 
@@ -538,8 +583,8 @@
         <div id="view-billing" class="dashboard-view-panel">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
             <div>
-              <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Billing &amp; Transaction History</h2>
-              <p style="font-size: 0.88rem; color: var(--text-secondary);">All wallet deposits, withdrawals, course purchases, cohort enrollments, and event tickets.</p>
+              <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Payments &amp; Transaction Tracking</h2>
+              <p style="font-size: 0.88rem; color: var(--text-secondary);">Track Paystack payments routed directly to your bank account, payment references, and succeeded or failed statuses.</p>
             </div>
             <button type="button" id="btn-export-billing-csv" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 0.4rem;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -551,15 +596,16 @@
           <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; margin-bottom: 1.25rem; background: #ffffff; padding: 0.9rem 1rem; border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);">
             <div style="position: relative; flex: 1; min-width: 220px;">
               <svg style="position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: var(--text-muted);" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" id="billing-search-input" class="form-control" placeholder="Search by reference number, description, or amount..." style="padding-left: 2.4rem;">
+              <input type="text" id="billing-search-input" class="form-control" placeholder="Search by payment reference, ID, description, or amount..." style="padding-left: 2.4rem;">
             </div>
             <select id="billing-filter-type" class="form-control" style="width: auto; min-width: 190px;">
-              <option value="all">All Transactions</option>
-              <option value="deposit">Wallet Deposits</option>
-              <option value="withdrawal">Withdrawals</option>
+              <option value="all">All Payments</option>
               <option value="purchase">Program Purchases</option>
               <option value="ticket">Event / Cohort Tickets</option>
               <option value="earning">Creator Earnings</option>
+              <option value="status:success">Succeeded Only</option>
+              <option value="status:failed">Failed Only</option>
+              <option value="status:pending">Pending Only</option>
             </select>
           </div>
 
@@ -632,106 +678,6 @@
           <div id="cohorts-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.25rem;">
             <div style="color: var(--text-muted); text-align: center; padding: 2.5rem; grid-column: 1 / -1;">
               Loading cohorts and inner circles...
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 7: SYNCHRONIZED WALLET & FINANCIAL LEDGER -->
-        <div id="view-wallet" class="dashboard-view-panel">
-          <div style="background: linear-gradient(135deg, #091a3e 0%, #0f2b5c 55%, #1e4287 100%); color: #ffffff; border-radius: 18px; padding: 2rem; margin-bottom: 2rem; box-shadow: var(--shadow-md); position: relative; overflow: hidden;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; position: relative; z-index: 2;">
-              <div>
-                <span class="badge-role badge-student" style="background: rgba(16, 185, 129, 0.2); color: #34d399; font-size: 0.75rem; font-weight: 700;">SYNCHRONIZED WALLET</span>
-                <div style="font-size: 0.85rem; color: #93c5fd; margin-top: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">Available Balance</div>
-                <div style="display: flex; align-items: center; gap: 0.75rem;">
-                  <div id="wallet-view-balance-text" class="wallet-balance-display" style="font-size: 2.85rem; font-weight: 800; margin: 0.25rem 0;">₦0.00</div>
-                  <button type="button" class="wallet-eye-toggle-btn" onclick="window.toggleWalletVisibility(event)" title="Hide Wallet Balance" style="background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.25); color: #ffffff; border-radius: 999px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                  </button>
-                </div>
-                <div style="font-size: 0.85rem; color: #cbd5e1;">Available for instant course enrollment, class passes, and creator payout withdrawals.</div>
-              </div>
-              <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-                <button class="btn btn-primary" onclick="window.openWalletModal()" style="font-size: 0.88rem; padding: 0.6rem 1.25rem;">
-                  + Fund Wallet
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Deposit & Withdraw Forms Grid -->
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem;">
-            <!-- Deposit Card -->
-            <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow-sm);">
-              <h3 style="font-weight: 800; color: var(--navy-dark); font-size: 1.1rem; margin-bottom: 0.25rem;">Deposit Funds</h3>
-              <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 1.25rem;">Fund your balance instantly to purchase courses or unlock live stages.</p>
-              <form id="form-wallet-deposit">
-                <div class="form-group">
-                  <label class="form-label">Quick Select</label>
-                  <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.75rem;">
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="2000">₦2,000</button>
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="5000">₦5,000</button>
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="10000">₦10,000</button>
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="25000">₦25,000</button>
-                  </div>
-                  <label class="form-label" for="wallet-deposit-amount">Amount in ₦</label>
-                  <input type="number" id="wallet-deposit-amount" class="form-control" placeholder="e.g. 5000" min="500" step="100" required>
-                </div>
-                <button type="submit" id="btn-wallet-deposit-submit" class="btn btn-primary btn-sm" style="width: 100%; margin-top: 0.5rem;">
-                  Deposit Funds
-                </button>
-              </form>
-            </div>
-
-            <!-- Withdraw Card -->
-            <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow-sm);">
-              <h3 style="font-weight: 800; color: var(--navy-dark); font-size: 1.1rem; margin-bottom: 0.25rem;">Withdraw to Bank</h3>
-              <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 1.25rem;">Transfer earnings or unused balance directly to your Nigerian bank account.</p>
-              <form id="form-wallet-withdraw">
-                <div class="form-group">
-                  <label class="form-label" for="wallet-withdraw-amount">Withdrawal Amount in ₦</label>
-                  <input type="number" id="wallet-withdraw-amount" class="form-control" placeholder="e.g. 10000" min="1000" step="100" required>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="wallet-withdraw-bank">Bank Name</label>
-                  <input type="text" id="wallet-withdraw-bank" class="form-control" placeholder="e.g. GTBank, Zenith, Access" required>
-                </div>
-                <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
-                  <div class="form-group">
-                    <label class="form-label" for="wallet-withdraw-acc-num">Account Number</label>
-                    <input type="text" id="wallet-withdraw-acc-num" class="form-control" placeholder="10 Digits" maxlength="10" required>
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="wallet-withdraw-acc-name">Account Name</label>
-                    <input type="text" id="wallet-withdraw-acc-name" class="form-control" placeholder="Full Name on Account" required>
-                  </div>
-                </div>
-                <button type="submit" id="btn-wallet-withdraw-submit" class="btn btn-primary btn-sm" style="width: 100%; margin-top: 0.5rem;">
-                  Request Withdrawal Payout
-                </button>
-              </form>
-            </div>
-          </div>
-
-          <!-- Ledger / Transactions Table -->
-          <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow-sm);">
-            <h3 style="font-weight: 800; color: var(--navy-dark); font-size: 1.1rem; margin-bottom: 1rem;">Transaction Ledger History</h3>
-            <div style="overflow-x: auto;">
-              <table class="promo-table">
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>Description</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>Date &amp; Time</th>
-                    <th>Receipt</th>
-                  </tr>
-                </thead>
-                <tbody id="wallet-transactions-list">
-                  <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading transactions...</td></tr>
-                </tbody>
-              </table>
             </div>
           </div>
         </div>
@@ -883,6 +829,44 @@
                   <button type="submit" id="btn-save-payout" class="btn btn-primary" disabled>Connect Payout Bank</button>
                 </div>
               </form>
+
+              <!-- Processing Fee Bearer Setting (E3) -->
+              <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+                <div>
+                  <div style="font-weight: 800; font-size: 0.92rem; color: var(--navy-dark);">Paystack Processing Fee</div>
+                  <div style="font-size: 0.8rem; color: var(--text-secondary);">Choose whether you absorb the gateway fee or pass it to the buyer at checkout.</div>
+                </div>
+                <select id="payout-fee-bearer-select" class="form-control" style="max-width: 220px;">
+                  <option value="host">Host Pays Fee</option>
+                  <option value="buyer">Buyer Pays Fee</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Coupons & Discount Codes Card (E3) -->
+            <div class="host-only-element" style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 2rem; box-shadow: var(--shadow-sm); margin-top: 1.5rem;">
+              <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--navy-dark); margin-bottom: 0.25rem;">Coupons &amp; Discount Codes</h3>
+              <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">Create percentage or fixed NGN discount codes for your tickets, courses, and bundles.</p>
+              <form id="form-create-coupon" style="display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr auto; gap: 0.5rem; margin-bottom: 1rem;">
+                <input type="text" id="cpn-code" class="form-control" placeholder="CODE (e.g. LAUNCH20)" style="text-transform: uppercase;" required>
+                <select id="cpn-type" class="form-control">
+                  <option value="percentage">Percent (%)</option>
+                  <option value="fixed">Fixed (NGN)</option>
+                </select>
+                <input type="number" id="cpn-value" class="form-control" placeholder="Value" min="1" required>
+                <input type="number" id="cpn-max-uses" class="form-control" placeholder="Max uses" min="1">
+                <button type="submit" class="btn btn-primary btn-sm">+ Create</button>
+              </form>
+              <div id="host-coupons-list"></div>
+            </div>
+
+            <!-- Payouts Settlement Ledger (E3) -->
+            <div class="host-only-element" style="background: #ffffff; border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 2rem; box-shadow: var(--shadow-sm); margin-top: 1.5rem;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--navy-dark); margin: 0;">Split Payout History</h3>
+                <span id="payout-ledger-summary" style="font-size: 0.85rem; font-weight: 800; color: var(--blue-primary);"></span>
+              </div>
+              <div id="host-payouts-ledger"></div>
             </div>
           </div>
         </div>
@@ -985,6 +969,153 @@
   </div>
 
   <!-- Modal: Create Course -->
+  <!-- Modal: Create Event (E1) -->
+  <div id="modal-create-event" class="modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 580px; max-height: 90vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Create Shareable Event</h3>
+        <button type="button" id="btn-close-create-event" style="background: none; border: none; font-size: 1.4rem; cursor: pointer; color: var(--text-muted);">&times;</button>
+      </div>
+      <form id="form-create-event">
+        <div class="form-group">
+          <label class="form-label" for="evt-type">Event Type</label>
+          <select id="evt-type" class="form-control">
+            <option value="free_online">Free Online Event / Meeting (Guest Join)</option>
+            <option value="paid_online">Paid Online Event (Ticketed)</option>
+            <option value="physical">Physical Event (In-Person)</option>
+            <option value="hybrid">Hybrid Event (In-Person + Online)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="evt-title">Event Title *</label>
+          <input type="text" id="evt-title" class="form-control" placeholder="e.g. Product Design Townhall" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="evt-desc">Description</label>
+          <textarea id="evt-desc" class="form-control" rows="3" placeholder="What will attendees learn or experience?"></textarea>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group">
+            <label class="form-label" for="evt-starts-at">Start Date &amp; Time *</label>
+            <input type="datetime-local" id="evt-starts-at" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="evt-max-attendees">Max Attendees</label>
+            <input type="number" id="evt-max-attendees" class="form-control" value="100" min="1">
+          </div>
+        </div>
+        <div id="evt-venue-fields" style="display: none;">
+          <div class="form-group">
+            <label class="form-label" for="evt-venue-name">Venue Name</label>
+            <input type="text" id="evt-venue-name" class="form-control" placeholder="e.g. Landmark Centre, Lagos">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="evt-venue-address">Venue Address</label>
+            <input type="text" id="evt-venue-address" class="form-control" placeholder="Full street address">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="evt-map-url">Google Maps Link (Optional)</label>
+            <input type="url" id="evt-map-url" class="form-control" placeholder="https://maps.google.com/...">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="evt-cover-file">Cover Image (Optional)</label>
+          <input type="file" id="evt-cover-file" class="form-control" accept="image/*">
+          <input type="hidden" id="evt-cover-url">
+          <div id="evt-cover-status" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem;"></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="evt-passcode">Optional Passcode</label>
+            <input type="text" id="evt-passcode" class="form-control" placeholder="Leave blank for open">
+          </div>
+          <div style="display: flex; flex-direction: column; justify-content: flex-end; gap: 0.45rem; font-size: 0.84rem;">
+            <label style="display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+              <input type="checkbox" id="evt-waiting-room">
+              <span>Enable Waiting Room</span>
+            </label>
+            <label style="display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+              <input type="checkbox" id="evt-guest-chat" checked>
+              <span>Allow Guest Chat</span>
+            </label>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.65rem;">
+          <button type="button" id="btn-cancel-create-event" class="btn btn-secondary">Cancel</button>
+          <button type="submit" id="btn-submit-create-event" class="btn btn-primary">Create &amp; Get Share Link</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Share Link & QR Code (E1) -->
+  <div id="modal-share-qr" class="modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 440px; text-align: center;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 id="share-qr-title" style="font-size: 1.15rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Shareable Link &amp; QR</h3>
+        <button type="button" id="btn-close-share-qr" style="background: none; border: none; font-size: 1.4rem; cursor: pointer; color: var(--text-muted);">&times;</button>
+      </div>
+      <div id="share-qr-canvas" style="display: inline-flex; padding: 0.75rem; background: #fff; border: 1px solid var(--border-color); border-radius: 12px; margin-bottom: 1rem;"></div>
+      <div style="display: flex; gap: 0.45rem; margin-bottom: 1rem;">
+        <input type="text" id="share-qr-url-input" class="form-control" readonly style="font-size: 0.82rem;">
+        <button type="button" id="btn-copy-qr-url" class="btn btn-primary btn-sm">Copy</button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center;">
+        <button type="button" id="btn-regenerate-share-link" class="btn btn-secondary btn-sm">Regenerate Link</button>
+        <button type="button" id="btn-toggle-share-link" class="btn btn-secondary btn-sm">Disable Link</button>
+        <a id="btn-enter-event-host" href="#" class="btn btn-primary btn-sm" style="display: none;">Enter Room as Host</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Event Tickets & Attendees Manager (E2) -->
+  <div id="modal-event-tickets" class="modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 680px; max-height: 90vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 id="evt-tickets-modal-title" style="font-size: 1.2rem; font-weight: 800; color: var(--navy-dark); margin: 0;">Manage Tickets &amp; Attendees</h3>
+        <button type="button" id="btn-close-evt-tickets" style="background: none; border: none; font-size: 1.4rem; cursor: pointer; color: var(--text-muted);">&times;</button>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem;">
+        <a id="btn-open-checkin-scanner" href="#" class="btn btn-primary btn-sm">Open Check-In Scanner</a>
+        <button id="btn-invite-door-staff" type="button" class="btn btn-secondary btn-sm">+ Invite Door Staff</button>
+        <a id="btn-export-attendees-csv" href="#" class="btn btn-secondary btn-sm">Export Attendees CSV</a>
+      </div>
+
+      <!-- Add Ticket Tier -->
+      <form id="form-add-ticket-tier" style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem; margin-bottom: 1.25rem;">
+        <div style="font-weight: 800; font-size: 0.9rem; color: var(--navy-dark); margin-bottom: 0.65rem;">Add Ticket Tier</div>
+        <div style="display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 0.5rem; margin-bottom: 0.6rem;">
+          <input type="text" id="tier-name-input" class="form-control" placeholder="Tier Name (e.g. VIP)" required>
+          <input type="number" id="tier-price-ngn" class="form-control" placeholder="Price (NGN)" min="0" value="0" required>
+          <input type="number" id="tier-qty-input" class="form-control" placeholder="Qty" min="1" value="50" required>
+          <input type="number" id="tier-limit-input" class="form-control" placeholder="Max/Person" min="1" value="5" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">+ Save Ticket Tier</button>
+      </form>
+
+      <!-- Existing Tiers -->
+      <div style="margin-bottom: 1.25rem;">
+        <div style="font-weight: 800; font-size: 0.88rem; color: var(--navy-dark); margin-bottom: 0.45rem;">Published Tiers</div>
+        <div id="evt-tiers-list"></div>
+      </div>
+
+      <!-- Attendee List with Filter -->
+      <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.45rem;">
+          <div style="font-weight: 800; font-size: 0.88rem; color: var(--navy-dark);">Attendees &amp; Tickets</div>
+          <select id="evt-attendee-filter" class="form-control" style="max-width: 150px; font-size: 0.78rem; padding: 0.25rem 0.5rem;">
+            <option value="all">All Statuses</option>
+            <option value="valid">Valid</option>
+            <option value="used">Checked In</option>
+            <option value="refunded">Refunded</option>
+          </select>
+        </div>
+        <div id="evt-attendees-list"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-create-course" class="modal-overlay" style="display: none;">
     <div class="modal-content" style="max-width: 540px; text-align: left; max-height: 90vh; overflow-y: auto;">
       <div class="modal-header">
@@ -1146,46 +1277,6 @@
         <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
           <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeCreateCohortModal()">Cancel</button>
           <button type="submit" id="btn-submit-create-cohort" class="btn btn-primary btn-sm">Create & Open Page</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal: Wallet Deposit Popup -->
-  <div id="modal-wallet" class="modal-overlay">
-    <div class="modal-content" style="max-width: 500px; text-align: left;">
-      <div class="modal-header">
-        <div>
-          <span class="badge-role badge-student" style="font-size: 0.7rem;">INSTANT WALLET</span>
-          <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">My Rimostage Wallet</h3>
-        </div>
-        <button class="modal-close" onclick="window.closeWalletModal()">&times;</button>
-      </div>
-
-      <!-- Wallet Balance Banner -->
-      <div style="background: linear-gradient(135deg, #091a3e 0%, #0f2b5c 60%, #1e4287 100%); color: #ffffff; border-radius: 12px; padding: 1.5rem; margin: 1rem 0; box-shadow: var(--shadow-md);">
-        <div style="font-size: 0.8rem; color: #93c5fd; font-weight: 600; text-transform: uppercase;">Available Balance</div>
-        <div id="modal-wallet-balance-text" class="wallet-balance-display" style="font-size: 2.25rem; font-weight: 800; margin: 0.35rem 0;">₦0.00</div>
-        <div style="font-size: 0.75rem; color: #cbd5e1;">Available for instant course enrollment, class passes, and stage unlocks.</div>
-      </div>
-
-      <!-- Quick Deposit Form -->
-      <form id="form-modal-wallet-deposit" style="margin-top: 1rem;">
-        <div class="form-group">
-          <label class="form-label">Deposit Amount (NGN)</label>
-          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.5rem;">
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="2000">₦2,000</button>
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="5000">₦5,000</button>
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="10000">₦10,000</button>
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="25000">₦25,000</button>
-          </div>
-          <input type="number" id="modal-deposit-amount" class="form-control" placeholder="Or enter custom amount in ₦" min="500" step="100" required>
-        </div>
-        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeWalletModal()">Close</button>
-          <button type="submit" id="btn-modal-deposit-submit" class="btn btn-primary btn-sm">
-            Fund Wallet Now
-          </button>
         </div>
       </form>
     </div>

@@ -1,5 +1,5 @@
 /**
- * Rimostage Course Details, Creator Studio Customizer & Synchronized Wallet Checkout
+ * Rimostage Course Details, Creator Studio Customizer & Direct Paystack Checkout
  */
 import { getSupabase, getApiBaseUrl } from './supabase.js';
 import { protectPage } from './auth.js';
@@ -12,7 +12,6 @@ let courseId = null;
 let currentCourse = null;
 let isHost = false;
 let hasCourseAccess = false;
-let userWalletBalanceKobo = 0;
 
 export async function initCoursePage() {
   currentUser = await protectPage();
@@ -33,15 +32,7 @@ export async function initCoursePage() {
   window.checkoutSession = (id) => initiateCheckout({ itemType: 'session', itemId: id, onSuccess: () => window.location.reload() });
   window.checkoutRecording = (id) => initiateCheckout({ itemType: 'recording', itemId: id, onSuccess: () => window.location.reload() });
   window.checkoutVideo = (id) => initiateCheckout({ itemType: 'course_video', itemId: id, onSuccess: () => window.location.reload() });
-
-  window.openWalletModal = () => {
-    const m = document.getElementById('modal-wallet');
-    if (m) m.classList.add('active');
-  };
-  window.closeWalletModal = () => {
-    const m = document.getElementById('modal-wallet');
-    if (m) m.classList.remove('active');
-  };
+  window.enrollCourseDirect = (id) => initiateCheckout({ itemType: 'course', itemId: id, onSuccess: () => window.location.reload() });
 
   window.openEditCourseModal = () => {
     populateEditModal();
@@ -62,12 +53,9 @@ export async function initCoursePage() {
     if (m) m.classList.remove('active');
   };
 
-  window.enrollWithWallet = enrollWithWallet;
-  window.openWalletDepositForCourse = openWalletDepositForCourse;
   window.joinCohortBatch = joinCohortBatch;
 
   setupCourseTabs();
-  await loadUserWallet();
   await loadCourseDetails();
   await loadCourseSessions();
   await loadCourseVideosAndReplays();
@@ -79,7 +67,6 @@ export async function initCoursePage() {
   await loadCourseReviews();
 
   setupModalHandlers();
-  setupWalletDepositHandler();
 }
 
 async function loadStructuredCurriculumAndDiscussions() {
@@ -246,27 +233,6 @@ async function loadStructuredCurriculumAndDiscussions() {
 }
 
 /**
- * 1. Fetch User Wallet Balance */
-async function loadUserWallet() {
-  try {
-    const apiBase = getApiBaseUrl();
-    const res = await fetch(`${apiBase}/api/wallet/balance?userId=${encodeURIComponent(currentUser.user.id)}`);
-    if (res.ok) {
-      const data = await res.json();
-      userWalletBalanceKobo = data.balanceKobo || 0;
-      const formatted = data.balanceNGN || `₦${(userWalletBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
-      
-      const pillAmount = document.getElementById('course-wallet-amount');
-      const modalBalText = document.getElementById('modal-wallet-balance-text');
-      if (pillAmount) pillAmount.textContent = `Wallet: ${formatted}`;
-      if (modalBalText) modalBalText.textContent = formatted;
-    }
-  } catch (err) {
-    console.warn('Could not load wallet balance on course page:', err);
-  }
-}
-
-/**
  * 2. Load Course Details, Custom Banner & Creator Info
  */
 async function loadCourseDetails() {
@@ -367,25 +333,16 @@ async function loadCourseDetails() {
     `;
   } else if (priceKobo <= 0) {
     actionCtaHtml = `
-      <button class="btn btn-primary" onclick="window.enrollWithWallet('${course.id}', 0, '${escapeHtml(course.title)}', '${course.host_id}')" style="font-size: 0.95rem; padding: 0.55rem 1.35rem; font-weight: 700;">
+      <button class="btn btn-primary" onclick="window.enrollCourseDirect('${course.id}')" style="font-size: 0.95rem; padding: 0.55rem 1.35rem; font-weight: 700;">
         Enroll Free
       </button>
     `;
   } else {
-    // Paid Course
-    if (userWalletBalanceKobo >= priceKobo) {
-      actionCtaHtml = `
-        <button class="btn btn-primary" onclick="window.enrollWithWallet('${course.id}', ${priceKobo}, '${escapeHtml(course.title)}', '${course.host_id}')" style="font-size: 0.95rem; padding: 0.55rem 1.35rem; font-weight: 700;">
-           Enroll with Wallet — ${priceDisplay}
-        </button>
-      `;
-    } else {
-      actionCtaHtml = `
-        <button class="btn btn-primary" onclick="window.openWalletDepositForCourse(${priceKobo})" style="font-size: 0.95rem; padding: 0.55rem 1.35rem; font-weight: 700;">
-           Fund Wallet &amp; Enroll — ${priceDisplay}
-        </button>
-      `;
-    }
+    actionCtaHtml = `
+      <button class="btn btn-primary" onclick="window.enrollCourseDirect('${course.id}')" style="font-size: 0.95rem; padding: 0.55rem 1.35rem; font-weight: 700;">
+        Enroll with Paystack — ${priceDisplay}
+      </button>
+    `;
   }
 
   // Instructor Info
@@ -396,42 +353,42 @@ async function loadCourseDetails() {
   const shareCourseUrl = window.location.href;
 
   const avatarDisplay = instructorAvatar
-    ? `<img src="${escapeHtml(instructorAvatar)}" alt="${escapeHtml(instructorName)}" class="selfany-creator-avatar">`
-    : `<div class="selfany-avatar-fallback">${escapeHtml(instructorName.charAt(0).toUpperCase())}</div>`;
+    ? `<img src="${escapeHtml(instructorAvatar)}" alt="${escapeHtml(instructorName)}" class="rimo-creator-avatar">`
+    : `<div class="rimo-avatar-fallback">${escapeHtml(instructorName.charAt(0).toUpperCase())}</div>`;
 
   const miniAvatarDisplay = instructorAvatar
-    ? `<img src="${escapeHtml(instructorAvatar)}" alt="${escapeHtml(instructorName)}" class="selfany-mini-avatar">`
-    : `<div class="selfany-mini-avatar" style="background: var(--blue-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">${escapeHtml(instructorName.charAt(0).toUpperCase())}</div>`;
+    ? `<img src="${escapeHtml(instructorAvatar)}" alt="${escapeHtml(instructorName)}" class="rimo-mini-avatar">`
+    : `<div class="rimo-mini-avatar" style="background: var(--blue-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">${escapeHtml(instructorName.charAt(0).toUpperCase())}</div>`;
 
   const galleryList = Array.isArray(course.gallery_images) ? course.gallery_images : [];
   const allCourseImages = [course.banner_url, ...galleryList].filter(u => u && (u.startsWith('http') || u.startsWith('/')));
   const uniqueCourseImages = [...new Set(allCourseImages)];
   const galleryThumbsHtml = uniqueCourseImages.length > 0 ? `
-    <div class="selfany-gallery-thumbs" id="course-gallery-thumbs">
+    <div class="rimo-gallery-thumbs" id="course-gallery-thumbs">
       ${uniqueCourseImages.map((imgUrl, idx) => `
-        <img src="${escapeHtml(imgUrl)}" alt="Preview ${idx + 1}" class="selfany-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="const b = document.querySelector('.selfany-banner-image'); if(b){ b.src='${escapeHtml(imgUrl)}'; } document.querySelectorAll('#course-gallery-thumbs .selfany-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
+        <img src="${escapeHtml(imgUrl)}" alt="Preview ${idx + 1}" class="rimo-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="const b = document.querySelector('.rimo-banner-image'); if(b){ b.src='${escapeHtml(imgUrl)}'; } document.querySelectorAll('#course-gallery-thumbs .rimo-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
       `).join('')}
     </div>
   ` : '';
 
   const bannerImgDisplay = (course.banner_url && (course.banner_url.startsWith('http') || course.banner_url.startsWith('/')))
-    ? `<img src="${escapeHtml(course.banner_url)}" alt="${escapeHtml(course.title)}" class="selfany-banner-image">`
+    ? `<img src="${escapeHtml(course.banner_url)}" alt="${escapeHtml(course.title)}" class="rimo-banner-image">`
     : `<div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #071530 0%, #0f2b5c 55%, #163a75 100%); color: #ffffff; text-align: center; padding: 2rem;">
         <h2 style="font-size: 1.75rem; font-weight: 800; margin: 0 0 0.5rem 0;">${escapeHtml(course.title)}</h2>
         <div style="font-size: 0.88rem; color: #93c5fd;">Interactive Video Masterclass &amp; Live Stages</div>
       </div>`;
 
   document.getElementById('course-header').innerHTML = `
-    <div class="selfany-layout-wrapper" style="margin: 0 0 2rem 0; padding: 0;">
+    <div class="rimo-layout-wrapper" style="margin: 0 0 2rem 0; padding: 0;">
       <!-- Left Column: Creator Profile & Credibility -->
-      <aside class="selfany-creator-sidebar">
-        <div class="selfany-avatar-wrapper">
+      <aside class="rimo-creator-sidebar">
+        <div class="rimo-avatar-wrapper">
           ${avatarDisplay}
         </div>
 
-        <div class="selfany-creator-title-row">
-          <h2 class="selfany-creator-name">${escapeHtml(instructorName)}</h2>
-          <span class="selfany-verified-badge" title="Verified Rimostage Creator">
+        <div class="rimo-creator-title-row">
+          <h2 class="rimo-creator-name">${escapeHtml(instructorName)}</h2>
+          <span class="rimo-verified-badge" title="Verified Rimostage Creator">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="#2563eb">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.2 14.2l-3.5-3.5 1.41-1.41 2.09 2.08 5.3-5.3 1.41 1.41-6.71 6.72z" fill="#2563eb"/>
               <path d="M9.3 12.7l-2.1-2.1-1.4 1.4 3.5 3.5 6.7-6.7-1.4-1.4-5.3 5.3z" fill="#ffffff"/>
@@ -439,33 +396,33 @@ async function loadCourseDetails() {
           </span>
         </div>
 
-        <p class="selfany-creator-bio">
+        <p class="rimo-creator-bio">
           ${escapeHtml(instructorBio)}
         </p>
 
-        <div class="selfany-trust-box">
-          <div class="selfany-trust-item">
+        <div class="rimo-trust-box">
+          <div class="rimo-trust-item">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             <span>Verified Creator</span>
           </div>
-          <div class="selfany-trust-item">
+          <div class="rimo-trust-item">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
             <span>Lifetime Video Access</span>
           </div>
-          <div class="selfany-trust-item">
+          <div class="rimo-trust-item">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
             <span>Handouts &amp; Study Notes</span>
           </div>
         </div>
 
         <!-- Customized Course Share Link -->
-        <div class="selfany-share-card">
-          <div class="selfany-share-label">Custom Course Link</div>
-          <div class="selfany-share-input-group">
-            <input type="text" id="share-course-input" readonly value="${escapeHtml(shareCourseUrl)}" class="selfany-share-input">
-            <button type="button" class="selfany-copy-btn" onclick="window.copyCourseShareLink()">Copy</button>
+        <div class="rimo-share-card">
+          <div class="rimo-share-label">Custom Course Link</div>
+          <div class="rimo-share-input-group">
+            <input type="text" id="share-course-input" readonly value="${escapeHtml(shareCourseUrl)}" class="rimo-share-input">
+            <button type="button" class="rimo-copy-btn" onclick="window.copyCourseShareLink()">Copy</button>
           </div>
-          <div id="course-copy-feedback" class="selfany-copy-feedback" style="display: none;">Copied to clipboard!</div>
+          <div id="course-copy-feedback" class="rimo-copy-feedback" style="display: none;">Copied to clipboard!</div>
         </div>
 
         ${isHost ? `
@@ -478,44 +435,44 @@ async function loadCourseDetails() {
       </aside>
 
       <!-- Right Column: Banner, Pass Card & Description -->
-      <main class="selfany-main-content">
+      <main class="rimo-main-content">
         <!-- 16:9 Cover Banner -->
-        <div class="selfany-banner-container">
+        <div class="rimo-banner-container">
           ${bannerImgDisplay}
         </div>
         ${galleryThumbsHtml}
 
         <!-- Title & Badges -->
-        <div class="selfany-title-section">
+        <div class="rimo-title-section">
           <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap;">
             <span class="badge-role ${priceKobo > 0 ? 'badge-host' : 'badge-student'}">${priceDisplay}</span>
             <span class="badge-role" style="background: #f1f5f9; color: #475569;">${escapeHtml(course.category || 'Technology')}</span>
             <span class="badge-role" style="background: #eff6ff; color: #2563eb;">${escapeHtml(course.level || 'All Levels')}</span>
           </div>
-          <h1 class="selfany-program-title">${escapeHtml(course.title)}</h1>
+          <h1 class="rimo-program-title">${escapeHtml(course.title)}</h1>
         </div>
 
-        <!-- Selfany Ticket / Access Pass Card -->
-        <div class="selfany-ticket-card">
-          <div class="selfany-ticket-row">
-            <label class="selfany-ticket-label">
+        <!-- rimostage Ticket / Access Pass Card -->
+        <div class="rimo-ticket-card">
+          <div class="rimo-ticket-row">
+            <label class="rimo-ticket-label">
               <span style="display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--blue-primary); border: 3px solid #ffffff; box-shadow: 0 0 0 1.5px var(--blue-primary);"></span>
               <span>COMPLETE COURSE PASS</span>
-              <span class="selfany-ticket-price">${priceDisplay}</span>
+              <span class="rimo-ticket-price">${priceDisplay}</span>
             </label>
-            <div class="selfany-urgency-badge">
+            <div class="rimo-urgency-badge">
               Instant Enrollment Access
             </div>
           </div>
 
-          <div class="selfany-ticket-desc">
+          <div class="rimo-ticket-desc">
             Full access to video lessons, live classroom stages, downloadable study notes, and direct community discussion.
           </div>
 
           <div class="buyer-safety-notice">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             <div>
-              <strong>Buyer Awareness &amp; Scam Prevention:</strong> Review the curriculum, instructor profile, and course details carefully before purchasing. Only transact through Rimostage's verified checkout or wallet.
+              <strong>Buyer Awareness &amp; Scam Prevention:</strong> Review the curriculum, instructor profile, and course details carefully before purchasing. Only transact through Rimostage's verified Paystack checkout.
             </div>
           </div>
 
@@ -525,17 +482,17 @@ async function loadCourseDetails() {
         </div>
 
         <!-- Description -->
-        <div class="selfany-editorial-section">
+        <div class="rimo-editorial-section">
           <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.75rem;">
             About this Course
           </h3>
-          <div class="selfany-editorial-body">
+          <div class="rimo-editorial-body">
             ${escapeHtml(course.description || 'Welcome to this interactive masterclass. Join the live sessions and explore the curriculum modules below.')}
           </div>
         </div>
 
         <!-- Creator Signature Card -->
-        <div class="selfany-signature-card">
+        <div class="rimo-signature-card">
           <div style="display: flex; align-items: center; gap: 0.75rem;">
             ${miniAvatarDisplay}
             <span style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark);">
@@ -543,7 +500,7 @@ async function loadCourseDetails() {
               <span style="color: #2563eb; margin-left: 3px;">✓</span>
             </span>
           </div>
-          <div class="selfany-payment-methods-badge">
+          <div class="rimo-payment-methods-badge">
             <span>Multiple Payment Methods: </span>
             <strong>Cards &bull; Bank Transfer &bull; USSD &bull; Paystack</strong>
           </div>
@@ -849,12 +806,7 @@ function joinCohortBatch(batchTitle) {
   if (hasCourseAccess) {
     alert(`You are registered for "${batchTitle}". You will receive meeting invites before each live stage.`);
   } else {
-    const priceKobo = currentCourse?.price_kobo || (currentCourse?.price ? currentCourse.price * 100 : 0);
-    if (userWalletBalanceKobo >= priceKobo) {
-      enrollWithWallet(courseId, priceKobo, currentCourse?.title, currentCourse?.host_id);
-    } else {
-      openWalletDepositForCourse(priceKobo);
-    }
+    window.enrollCourseDirect(courseId);
   }
 }
 
@@ -915,107 +867,8 @@ function setupAddCohortHandler() {
 }
 
 /**
- * 9. Synchronized Wallet Course Enrollment
+ * 9. Course Checkout Helper
  */
-async function enrollWithWallet(id, amountKobo, title, hostId) {
-  if (!confirm(`Confirm enrollment in "${title}" for ${amountKobo > 0 ? formatKoboToNGN(amountKobo) : 'Free'} using your Rimostage Wallet?`)) {
-    return;
-  }
-
-  try {
-    const apiBase = getApiBaseUrl();
-    const res = await fetch(`${apiBase}/api/wallet/pay-course`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: currentUser.user.id,
-        courseId: id,
-        hostId: hostId,
-        amountKobo,
-        courseTitle: title
-      })
-    });
-
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.error || 'Enrollment failed');
-    }
-
-    alert(`Celebrate Success! ${data.message}`);
-    await loadUserWallet();
-    await loadCourseDetails();
-  } catch (err) {
-    alert(err.message || 'Error processing enrollment');
-  }
-}
-
-function openWalletDepositForCourse(targetKobo) {
-  const depositInput = document.getElementById('quick-deposit-amt');
-  if (depositInput) {
-    const diffKobo = Math.max(0, targetKobo - userWalletBalanceKobo);
-    depositInput.value = Math.ceil(diffKobo / 100);
-  }
-  window.openWalletModal();
-}
-
-/**
- * 10. Quick Wallet Deposit Handler
- */
-function setupWalletDepositHandler() {
-  const form = document.getElementById('form-quick-deposit');
-  if (!form) return;
-
-  document.querySelectorAll('.deposit-preset-btn').forEach(btn => {
-    btn.onclick = () => {
-      const amtInput = document.getElementById('quick-deposit-amt');
-      if (amtInput) amtInput.value = btn.dataset.amt;
-    };
-  });
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById('btn-quick-deposit-submit');
-    const amtInput = document.getElementById('quick-deposit-amt');
-    const amtNGN = parseFloat(amtInput?.value || 0);
-
-    if (!amtNGN || amtNGN <= 0) {
-      alert('Please enter a deposit amount');
-      return;
-    }
-
-    btn.disabled = true;
-    btn.textContent = 'Processing Deposit...';
-
-    try {
-      const apiBase = getApiBaseUrl();
-      const res = await fetch(`${apiBase}/api/wallet/deposit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: currentUser.user.id,
-          amountNGN: amtNGN,
-          description: 'Wallet funding on Course Page'
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to process deposit');
-      }
-
-      alert(`Deposit of ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} credited successfully!`);
-      window.closeWalletModal();
-      form.reset();
-      await loadUserWallet();
-      await loadCourseDetails();
-    } catch (err) {
-      alert(err.message || 'Error during deposit');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Fund Wallet Now';
-    }
-  });
-}
 
 /**
  * 11. Other Course Tabs: Videos, Resources & Enrolled Students

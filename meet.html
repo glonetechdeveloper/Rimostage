@@ -4,8 +4,48 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Scheduled Live Meet — Rimostage</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=20261206">
   <link rel="icon" type="image/png" href="/r.png">
+  <style>
+    html, body {
+      height: auto !important;
+      min-height: 100vh;
+      overflow-y: auto !important;
+      overflow-x: hidden;
+    }
+    .rimo-layout-wrapper {
+      position: relative;
+      z-index: 1;
+    }
+    .rimo-creator-sidebar {
+      z-index: 10;
+    }
+    .rimo-main-content {
+      position: relative;
+      z-index: 2;
+    }
+    @media (max-width: 860px) {
+      .rimo-layout-wrapper {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 1.5rem !important;
+        padding: 5.25rem 1rem 3rem 1rem !important;
+        margin: 0 auto !important;
+        width: 100%;
+      }
+      .rimo-creator-sidebar {
+        position: static !important;
+        top: auto !important;
+        width: 100% !important;
+        z-index: 1 !important;
+      }
+      .rimo-main-content {
+        position: relative !important;
+        z-index: 1 !important;
+        width: 100% !important;
+      }
+    }
+  </style>
 </head>
 <body>
   <!-- Floating Navbar -->
@@ -15,10 +55,6 @@
         <img src="logo.png" alt="Rimostage">
       </a>
       <div style="display: flex; align-items: center; gap: 0.75rem;">
-        <button id="meet-wallet-pill" class="topbar-wallet-pill" onclick="window.openWalletModal?.()" style="display: none;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M16 12h.01"></path><path d="M2 10h20"></path></svg>
-          <span id="meet-wallet-amount">₦0.00</span>
-        </button>
         <a id="btn-back-dashboard" href="host-dashboard.html" class="btn btn-secondary btn-sm">
           &larr; Back to Dashboard
         </a>
@@ -26,18 +62,18 @@
     </header>
   </div>
 
-  <!-- Selfany.com Style 2-Column Creator & Meet Stage Layout -->
-  <div class="selfany-layout-wrapper" style="padding-top: 5rem;">
+  <!-- Rimostage 2-Column Creator & Meet Stage Layout -->
+  <div class="rimo-layout-wrapper" style="padding-top: 5rem;">
     <!-- Left Column: Creator Profile & Credibility -->
-    <aside class="selfany-creator-sidebar">
-      <div class="selfany-avatar-wrapper">
-        <img id="creator-avatar-img" class="selfany-creator-avatar" src="logo.png" alt="Host Profile" style="display: none;">
-        <div id="creator-avatar-fallback" class="selfany-avatar-fallback">H</div>
+    <aside class="rimo-creator-sidebar">
+      <div class="rimo-avatar-wrapper">
+        <img id="creator-avatar-img" class="rimo-creator-avatar" src="logo.png" alt="Host Profile" style="display: none;">
+        <div id="creator-avatar-fallback" class="rimo-avatar-fallback">H</div>
       </div>
 
-      <div class="selfany-creator-title-row">
-        <h2 id="creator-name" class="selfany-creator-name">Instructor Name</h2>
-        <span class="selfany-verified-badge" title="Verified Rimostage Creator">
+      <div class="rimo-creator-title-row">
+        <h2 id="creator-name" class="rimo-creator-name">Instructor Name</h2>
+        <span class="rimo-verified-badge" title="Verified Rimostage Creator">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="#2563eb">
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.2 14.2l-3.5-3.5 1.41-1.41 2.09 2.08 5.3-5.3 1.41 1.41-6.71 6.72z" fill="#2563eb"/>
             <path d="M9.3 12.7l-2.1-2.1-1.4 1.4 3.5 3.5 6.7-6.7-1.4-1.4-5.3 5.3z" fill="#ffffff"/>
@@ -45,33 +81,33 @@
         </span>
       </div>
 
-      <p id="creator-bio" class="selfany-creator-bio">
+      <p id="creator-bio" class="rimo-creator-bio">
         Live interactive broadcast host on Rimostage.
       </p>
 
-      <div class="selfany-trust-box">
-        <div class="selfany-trust-item">
+      <div class="rimo-trust-box">
+        <div class="rimo-trust-item">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <span>Verified Host</span>
         </div>
-        <div class="selfany-trust-item">
+        <div class="rimo-trust-item">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
           <span>Live WebRTC Stage</span>
         </div>
-        <div class="selfany-trust-item">
+        <div class="rimo-trust-item">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
           <span>Guest Mode Enabled</span>
         </div>
       </div>
 
       <!-- Customized Share Link Box -->
-      <div class="selfany-share-card">
-        <div class="selfany-share-label">Custom Meet Link</div>
-        <div class="selfany-share-input-group">
-          <input type="text" id="share-link-input" readonly value="" class="selfany-share-input">
-          <button type="button" id="btn-copy-share-link" class="selfany-copy-btn">Copy</button>
+      <div class="rimo-share-card">
+        <div class="rimo-share-label">Custom Meet Link</div>
+        <div class="rimo-share-input-group">
+          <input type="text" id="share-link-input" readonly value="" class="rimo-share-input">
+          <button type="button" id="btn-copy-share-link" class="rimo-copy-btn">Copy</button>
         </div>
-        <div id="copy-feedback-msg" class="selfany-copy-feedback" style="display: none;">Copied to clipboard!</div>
+        <div id="copy-feedback-msg" class="rimo-copy-feedback" style="display: none;">Copied to clipboard!</div>
       </div>
 
       <!-- Add to Calendar -->
@@ -96,32 +132,32 @@
     </aside>
 
     <!-- Right Column: Media Banner, Pass Card, Agenda -->
-    <main class="selfany-main-content">
+    <main class="rimo-main-content">
       <!-- 16:9 Cover Banner -->
-      <div class="selfany-banner-container" id="program-banner-container">
-        <img id="program-banner-img" src="" alt="Meet Banner" class="selfany-banner-image" style="display: none;">
+      <div class="rimo-banner-container" id="program-banner-container">
+        <img id="program-banner-img" src="" alt="Meet Banner" class="rimo-banner-image" style="display: none;">
         <div id="program-banner-fallback" style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(135deg, #071530 0%, #0f2b5c 55%, #163a75 100%); color: #ffffff; text-align: center; padding: 2rem;">
           <h2 id="banner-fallback-title" style="font-size: 1.75rem; font-weight: 800; margin: 0 0 0.5rem 0;">Live Classroom Stage</h2>
           <div style="font-size: 0.88rem; color: #93c5fd;">Interactive Stage with Synchronized Chat</div>
         </div>
       </div>
-      <!-- Gallery Thumbnails (Selfany Style) -->
-      <div id="program-gallery-thumbs" class="selfany-gallery-thumbs" style="display: none;"></div>
+      <!-- Gallery Thumbnails (Rimostage) -->
+      <div id="program-gallery-thumbs" class="rimo-gallery-thumbs" style="display: none;"></div>
 
       <!-- Title & Badges -->
-      <div class="selfany-title-section">
+      <div class="rimo-title-section">
         <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap;" id="meet-badge-bar">
           <span class="badge-role badge-student" id="meet-status-badge">SCHEDULED</span>
           <span class="badge-role" id="meet-type-badge" style="background: #f1f5f9; color: #475569;">PUBLIC CLASS</span>
           <span class="badge-role" id="meet-format-badge" style="background: #eff6ff; color: #2563eb; display: none;">IN-PERSON EVENT</span>
           <span class="badge-role" id="meet-code-badge" style="background: #eff6ff; color: #2563eb; font-family: monospace;">CODE: ---</span>
         </div>
-        <h1 id="meet-title" class="selfany-program-title">Loading Meet Details...</h1>
+        <h1 id="meet-title" class="rimo-program-title">Loading Meet Details...</h1>
         <div id="meet-venue-display" style="display: none; font-size: 0.9rem; color: var(--text-secondary); margin-top: 0.35rem; font-weight: 600;"></div>
       </div>
 
       <!-- Meet Timing & Countdown Ribbon -->
-      <div style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.5rem;">
+      <div class="meet-countdown-bar" style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.5rem;">
         <div>
           <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Date &amp; Time</div>
           <div id="meet-time-display" style="font-size: 1rem; font-weight: 800; color: var(--navy-dark); margin-top: 0.15rem;">—</div>
@@ -136,27 +172,27 @@
         </div>
       </div>
 
-      <!-- Selfany Style Ticket / Access Pass Card -->
-      <div class="selfany-ticket-card" id="ticket-access-card">
-        <div class="selfany-ticket-row">
-          <label class="selfany-ticket-label">
+      <!-- Rimostage Ticket / Access Pass Card -->
+      <div class="rimo-ticket-card" id="ticket-access-card">
+        <div class="rimo-ticket-row">
+          <label class="rimo-ticket-label">
             <span style="display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--blue-primary); border: 3px solid #ffffff; box-shadow: 0 0 0 1.5px var(--blue-primary);"></span>
             <span>STAGE ACCESS PASS</span>
-            <span class="selfany-ticket-price" id="ticket-price-display">FREE</span>
+            <span class="rimo-ticket-price" id="ticket-price-display">FREE</span>
           </label>
-          <div class="selfany-urgency-badge" id="meet-urgency-badge">
+          <div class="rimo-urgency-badge" id="meet-urgency-badge">
             Open for All Attendees
           </div>
         </div>
 
-        <div class="selfany-ticket-desc" id="meet-desc">
+        <div class="rimo-ticket-desc" id="meet-desc">
           Interactive live stage with multi-stream blending, low-bandwidth fallback, and synchronized chat.
         </div>
 
         <div class="buyer-safety-notice">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <div>
-            <strong>Buyer Awareness &amp; Scam Prevention:</strong> Verify the organizer's profile, event format, and venue details before purchasing tickets. Only pay through Rimostage's official checkout or wallet.
+            <strong>Buyer Awareness &amp; Scam Prevention:</strong> Verify the organizer's profile, event format, and venue details before purchasing tickets. Only pay through Rimostage's official Paystack checkout.
           </div>
         </div>
 
@@ -169,7 +205,7 @@
         <div id="passkey-unlock-card" style="display: none; margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border-color);">
           <div style="font-weight: 700; color: var(--navy-dark); font-size: 0.95rem; margin-bottom: 0.25rem;">Private Meeting Passkey Required</div>
           <div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.75rem;">This session is restricted to invitees. Enter the passkey provided by the host.</div>
-          <form id="form-unlock-passkey" style="display: flex; gap: 0.75rem; max-width: 380px;">
+          <form id="form-unlock-passkey" style="display: flex; gap: 0.75rem; max-width: 380px; flex-wrap: wrap;">
             <input type="text" id="input-meet-passkey" class="form-control" placeholder="Enter passkey" maxlength="12" required>
             <button type="submit" class="btn btn-primary btn-sm" style="white-space: nowrap;">Unlock Access</button>
           </form>
@@ -177,7 +213,7 @@
       </div>
 
       <!-- About this Stage & Agenda -->
-      <div class="selfany-editorial-section">
+      <div class="rimo-editorial-section">
         <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 1rem;">
           About this Live Classroom Stage
         </h3>
@@ -198,16 +234,16 @@
       </div>
 
       <!-- Creator Signature Card -->
-      <div class="selfany-signature-card">
+      <div class="rimo-signature-card">
         <div style="display: flex; align-items: center; gap: 0.75rem;">
-          <img id="signature-avatar-img" class="selfany-mini-avatar" src="logo.png" alt="Host" style="display: none;">
-          <div id="signature-avatar-fallback" class="selfany-mini-avatar" style="background: var(--blue-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">H</div>
+          <img id="signature-avatar-img" class="rimo-mini-avatar" src="logo.png" alt="Host" style="display: none;">
+          <div id="signature-avatar-fallback" class="rimo-mini-avatar" style="background: var(--blue-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">H</div>
           <span style="font-size: 0.95rem; font-weight: 700; color: var(--navy-dark);">
             By <span id="signature-creator-name">Instructor Name</span>
             <span style="color: #2563eb; margin-left: 3px;">✓</span>
           </span>
         </div>
-        <div class="selfany-payment-methods-badge">
+        <div class="rimo-payment-methods-badge">
           <span>Multiple Payment Methods: </span>
           <strong>Cards &bull; Bank Transfer &bull; USSD &bull; Paystack</strong>
         </div>

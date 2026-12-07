@@ -110,20 +110,7 @@
 
         <div class="sidebar-section-title">Finance &amp; Account</div>
 
-        <button class="sidebar-nav-button" data-view="wallet" title="My Wallet &amp; Earnings" id="nav-btn-wallet">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <rect x="2" y="4" width="20" height="16" rx="2"></rect>
-            <path d="M16 12h.01"></path>
-            <path d="M2 10h20"></path>
-          </svg>
-          <span class="sidebar-item-label">My Wallet</span>
-          <span class="badge-role badge-student sidebar-tag" id="sidebar-wallet-pill" style="margin-left: auto; font-size: 0.7rem; font-weight: 700; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;">₦0.00</span>
-          <span class="wallet-eye-toggle-btn" onclick="window.toggleWalletVisibility(event)" title="Toggle Balance" style="margin-left: 4px; padding: 2px; color: currentColor; opacity: 0.75; cursor: pointer; display: inline-flex; align-items: center; flex-shrink: 0;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          </span>
-        </button>
-
-        <button class="sidebar-nav-button" data-view="billing" title="Billing &amp; Receipts">
+        <button class="sidebar-nav-button" data-view="billing" title="Payments &amp; Receipts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <rect x="2" y="4" width="20" height="16" rx="2"></rect>
             <line x1="2" y1="10" x2="22" y2="10"></line>
@@ -201,15 +188,6 @@
         </div>
 
         <div class="topbar-right">
-          <div class="topbar-chip-btn wallet-topbar-pill" style="display: inline-flex; align-items: center; gap: 0.35rem; background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--navy-dark); font-weight: 700; padding: 0.35rem 0.65rem; border-radius: var(--radius-pill);">
-            <span onclick="window.openWalletModal()" title="View Wallet Balance" style="display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M16 12h.01"></path><path d="M2 10h20"></path></svg>
-              <span class="wallet-balance-display" style="max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">₦0.00</span>
-            </span>
-            <button type="button" class="wallet-eye-toggle-btn" onclick="window.toggleWalletVisibility(event)" title="Toggle Balance Visibility" style="background: transparent; border: none; padding: 2px 4px; color: var(--text-secondary); cursor: pointer; display: inline-flex; align-items: center; border-radius: 4px;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-            </button>
-          </div>
           <div class="notif-bell-container" style="position: relative; display: inline-flex; align-items: center;">
             <button id="topbar-notif-btn" class="notif-bell-btn" title="Notifications" onclick="window.toggleNotificationPanel()">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -342,6 +320,20 @@
                   <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
                 </svg>
               </div>
+            </div>
+          </div>
+
+          <!-- Recent Activity & Continue Where You Left Off -->
+          <div style="margin-bottom: 2.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 0.75rem; flex-wrap: wrap;">
+              <div>
+                <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-dark);">Recent Activity</h3>
+                <div style="font-size: 0.85rem; color: var(--text-secondary);">Jump back into the last live meet, course video, or replay you opened.</div>
+              </div>
+              <button id="btn-clear-recent-activity" class="btn btn-secondary btn-sm" type="button" style="display: none;">Clear History</button>
+            </div>
+            <div id="overview-recent-activity-grid" class="grid">
+              <!-- Loaded via dashboard-app.js -->
             </div>
           </div>
 
@@ -538,8 +530,8 @@
         <div id="view-billing" class="dashboard-view-panel">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
             <div>
-              <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Billing &amp; Transaction History</h2>
-              <p style="font-size: 0.88rem; color: var(--text-secondary);">All wallet deposits, withdrawals, course purchases, cohort enrollments, and event tickets.</p>
+              <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--navy-dark); margin-bottom: 0.25rem;">Payments &amp; Transaction Tracking</h2>
+              <p style="font-size: 0.88rem; color: var(--text-secondary);">Track your Paystack course purchases, cohort enrollments, event tickets, payment references, and succeeded or failed statuses.</p>
             </div>
             <button type="button" id="btn-export-billing-csv" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 0.4rem;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -551,15 +543,15 @@
           <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; margin-bottom: 1.25rem; background: #ffffff; padding: 0.9rem 1rem; border: 1px solid var(--border-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);">
             <div style="position: relative; flex: 1; min-width: 220px;">
               <svg style="position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: var(--text-muted);" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" id="billing-search-input" class="form-control" placeholder="Search by reference number, description, or amount..." style="padding-left: 2.4rem;">
+              <input type="text" id="billing-search-input" class="form-control" placeholder="Search by payment reference, ID, description, or amount..." style="padding-left: 2.4rem;">
             </div>
             <select id="billing-filter-type" class="form-control" style="width: auto; min-width: 190px;">
-              <option value="all">All Transactions</option>
-              <option value="deposit">Wallet Deposits</option>
-              <option value="withdrawal">Withdrawals</option>
+              <option value="all">All Payments</option>
               <option value="purchase">Program Purchases</option>
               <option value="ticket">Event / Cohort Tickets</option>
-              <option value="earning">Creator Earnings</option>
+              <option value="status:success">Succeeded Only</option>
+              <option value="status:failed">Failed Only</option>
+              <option value="status:pending">Pending Only</option>
             </select>
           </div>
 
@@ -632,106 +624,6 @@
           <div id="cohorts-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.25rem;">
             <div style="color: var(--text-muted); text-align: center; padding: 2.5rem; grid-column: 1 / -1;">
               Loading cohorts and inner circles...
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 7: SYNCHRONIZED WALLET & FINANCIAL LEDGER -->
-        <div id="view-wallet" class="dashboard-view-panel">
-          <div style="background: linear-gradient(135deg, #091a3e 0%, #0f2b5c 55%, #1e4287 100%); color: #ffffff; border-radius: 18px; padding: 2rem; margin-bottom: 2rem; box-shadow: var(--shadow-md); position: relative; overflow: hidden;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; position: relative; z-index: 2;">
-              <div>
-                <span class="badge-role badge-student" style="background: rgba(16, 185, 129, 0.2); color: #34d399; font-size: 0.75rem; font-weight: 700;">SYNCHRONIZED WALLET</span>
-                <div style="font-size: 0.85rem; color: #93c5fd; margin-top: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">Available Balance</div>
-                <div style="display: flex; align-items: center; gap: 0.75rem;">
-                  <div id="wallet-view-balance-text" class="wallet-balance-display" style="font-size: 2.85rem; font-weight: 800; margin: 0.25rem 0;">₦0.00</div>
-                  <button type="button" class="wallet-eye-toggle-btn" onclick="window.toggleWalletVisibility(event)" title="Hide Wallet Balance" style="background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.25); color: #ffffff; border-radius: 999px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                  </button>
-                </div>
-                <div style="font-size: 0.85rem; color: #cbd5e1;">Available for instant course enrollment, class passes, and creator payout withdrawals.</div>
-              </div>
-              <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-                <button class="btn btn-primary" onclick="window.openWalletModal()" style="font-size: 0.88rem; padding: 0.6rem 1.25rem;">
-                  + Fund Wallet
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Deposit & Withdraw Forms Grid -->
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem;">
-            <!-- Deposit Card -->
-            <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow-sm);">
-              <h3 style="font-weight: 800; color: var(--navy-dark); font-size: 1.1rem; margin-bottom: 0.25rem;">Deposit Funds</h3>
-              <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 1.25rem;">Fund your balance instantly to purchase courses or unlock live stages.</p>
-              <form id="form-wallet-deposit">
-                <div class="form-group">
-                  <label class="form-label">Quick Select</label>
-                  <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.75rem;">
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="2000">₦2,000</button>
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="5000">₦5,000</button>
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="10000">₦10,000</button>
-                    <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="25000">₦25,000</button>
-                  </div>
-                  <label class="form-label" for="wallet-deposit-amount">Amount in ₦</label>
-                  <input type="number" id="wallet-deposit-amount" class="form-control" placeholder="e.g. 5000" min="500" step="100" required>
-                </div>
-                <button type="submit" id="btn-wallet-deposit-submit" class="btn btn-primary btn-sm" style="width: 100%; margin-top: 0.5rem;">
-                  Deposit Funds
-                </button>
-              </form>
-            </div>
-
-            <!-- Withdraw Card -->
-            <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow-sm);">
-              <h3 style="font-weight: 800; color: var(--navy-dark); font-size: 1.1rem; margin-bottom: 0.25rem;">Withdraw to Bank</h3>
-              <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 1.25rem;">Transfer earnings or unused balance directly to your Nigerian bank account.</p>
-              <form id="form-wallet-withdraw">
-                <div class="form-group">
-                  <label class="form-label" for="wallet-withdraw-amount">Withdrawal Amount in ₦</label>
-                  <input type="number" id="wallet-withdraw-amount" class="form-control" placeholder="e.g. 10000" min="1000" step="100" required>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="wallet-withdraw-bank">Bank Name</label>
-                  <input type="text" id="wallet-withdraw-bank" class="form-control" placeholder="e.g. GTBank, Zenith, Access" required>
-                </div>
-                <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
-                  <div class="form-group">
-                    <label class="form-label" for="wallet-withdraw-acc-num">Account Number</label>
-                    <input type="text" id="wallet-withdraw-acc-num" class="form-control" placeholder="10 Digits" maxlength="10" required>
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="wallet-withdraw-acc-name">Account Name</label>
-                    <input type="text" id="wallet-withdraw-acc-name" class="form-control" placeholder="Full Name on Account" required>
-                  </div>
-                </div>
-                <button type="submit" id="btn-wallet-withdraw-submit" class="btn btn-primary btn-sm" style="width: 100%; margin-top: 0.5rem;">
-                  Request Withdrawal Payout
-                </button>
-              </form>
-            </div>
-          </div>
-
-          <!-- Ledger / Transactions Table -->
-          <div style="background: #ffffff; border: 1px solid var(--border-color); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow-sm);">
-            <h3 style="font-weight: 800; color: var(--navy-dark); font-size: 1.1rem; margin-bottom: 1rem;">Transaction Ledger History</h3>
-            <div style="overflow-x: auto;">
-              <table class="promo-table">
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>Description</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>Date &amp; Time</th>
-                    <th>Receipt</th>
-                  </tr>
-                </thead>
-                <tbody id="wallet-transactions-list">
-                  <tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading transactions...</td></tr>
-                </tbody>
-              </table>
             </div>
           </div>
         </div>
@@ -1146,46 +1038,6 @@
         <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
           <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeCreateCohortModal()">Cancel</button>
           <button type="submit" id="btn-submit-create-cohort" class="btn btn-primary btn-sm">Create & Open Page</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal: Wallet Deposit Popup -->
-  <div id="modal-wallet" class="modal-overlay">
-    <div class="modal-content" style="max-width: 500px; text-align: left;">
-      <div class="modal-header">
-        <div>
-          <span class="badge-role badge-student" style="font-size: 0.7rem;">INSTANT WALLET</span>
-          <h3 style="font-weight: 800; color: var(--navy-dark); margin-top: 0.25rem;">My Rimostage Wallet</h3>
-        </div>
-        <button class="modal-close" onclick="window.closeWalletModal()">&times;</button>
-      </div>
-
-      <!-- Wallet Balance Banner -->
-      <div style="background: linear-gradient(135deg, #091a3e 0%, #0f2b5c 60%, #1e4287 100%); color: #ffffff; border-radius: 12px; padding: 1.5rem; margin: 1rem 0; box-shadow: var(--shadow-md);">
-        <div style="font-size: 0.8rem; color: #93c5fd; font-weight: 600; text-transform: uppercase;">Available Balance</div>
-        <div id="modal-wallet-balance-text" class="wallet-balance-display" style="font-size: 2.25rem; font-weight: 800; margin: 0.35rem 0;">₦0.00</div>
-        <div style="font-size: 0.75rem; color: #cbd5e1;">Available for instant course enrollment, class passes, and stage unlocks.</div>
-      </div>
-
-      <!-- Quick Deposit Form -->
-      <form id="form-modal-wallet-deposit" style="margin-top: 1rem;">
-        <div class="form-group">
-          <label class="form-label">Deposit Amount (NGN)</label>
-          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.5rem;">
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="2000">₦2,000</button>
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="5000">₦5,000</button>
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="10000">₦10,000</button>
-            <button type="button" class="btn btn-secondary btn-sm wallet-preset-btn" data-amt="25000">₦25,000</button>
-          </div>
-          <input type="number" id="modal-deposit-amount" class="form-control" placeholder="Or enter custom amount in ₦" min="500" step="100" required>
-        </div>
-        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="window.closeWalletModal()">Close</button>
-          <button type="submit" id="btn-modal-deposit-submit" class="btn btn-primary btn-sm">
-            Fund Wallet Now
-          </button>
         </div>
       </form>
     </div>

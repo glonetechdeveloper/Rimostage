@@ -547,289 +547,20 @@ const inMemoryPayoutRequests = [];
 const inMemoryCourses = new Map();
 
 /**
- * UNIFIED WALLET & FINANCIAL LEDGER SYSTEM
- * Fully synchronized between Learners (Students) and Hosts
+ * WALLET FEATURE REMOVED
+ * Payments are routed directly from Paystack to the host's main bank account
+ * via Paystack subaccounts, and tracked with unique payment references & statuses.
  */
+const walletRemovedHandler = (req, res) => {
+  res.status(410).json({
+    error: 'The internal wallet feature has been removed. All payments are processed directly via Paystack to the host bank account.'
+  });
+};
 
-// 1. Get Wallet Balance
-app.get('/api/wallet/balance', async (req, res) => {
-  try {
-    const userId = req.query.userId;
-    if (!userId) {
-      return res.status(400).json({ error: 'User ID is required' });
-    }
-
-    let balanceKobo = inMemoryWallets.get(userId) || 0;
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('wallets')
-          .select('balance_kobo')
-          .eq('user_id', userId)
-          .maybeSingle();
-
-        if (data) {
-          balanceKobo = parseInt(data.balance_kobo, 10) || 0;
-        } else if (!error) {
-          // Provision initial wallet
-          await supabase.from('wallets').insert({ user_id: userId, balance_kobo: balanceKobo });
-        }
-      } catch (dbErr) {
-        console.warn('Wallet fetch DB fallback:', dbErr.message);
-      }
-    }
-
-    inMemoryWallets.set(userId, balanceKobo);
-    const balanceNGN = `₦${(balanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
-
-    res.json({
-      success: true,
-      userId,
-      balanceKobo,
-      balanceNGN,
-      currency: 'NGN'
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Error fetching wallet balance' });
-  }
-});
-
-// 2. Deposit into Wallet (Learner or Host)
-app.post('/api/wallet/deposit', async (req, res) => {
-  try {
-    const { userId, amountKobo, amountNGN, reference, description } = req.body || {};
-    if (!userId) return res.status(400).json({ error: 'User ID is required' });
-
-    let depositKobo = parseInt(amountKobo, 10);
-    if (!depositKobo && amountNGN) {
-      depositKobo = Math.round(parseFloat(amountNGN) * 100);
-    }
-    if (!depositKobo || depositKobo <= 0) {
-      return res.status(400).json({ error: 'Deposit amount must be greater than zero' });
-    }
-
-    let currentBalanceKobo = inMemoryWallets.get(userId) || 0;
-    let walletId = null;
-
-    if (supabase) {
-      try {
-        const { data: w } = await supabase
-          .from('wallets')
-          .select('id, balance_kobo')
-          .eq('user_id', userId)
-          .maybeSingle();
-
-        if (w) {
-          walletId = w.id;
-          currentBalanceKobo = parseInt(w.balance_kobo, 10) || 0;
-        }
-      } catch (_) {}
-    }
-
-    const newBalanceKobo = currentBalanceKobo + depositKobo;
-    const ref = reference || `DEP-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const desc = description || 'Wallet Deposit';
-
-    if (supabase) {
-      try {
-        if (walletId) {
-          await supabase
-            .from('wallets')
-            .update({ balance_kobo: newBalanceKobo, updated_at: new Date().toISOString() })
-            .eq('user_id', userId);
-        } else {
-          const { data: createdW } = await supabase
-            .from('wallets')
-            .insert({ user_id: userId, balance_kobo: newBalanceKobo })
-            .select()
-            .single();
-          if (createdW) walletId = createdW.id;
-        }
-
-        await supabase.from('wallet_transactions').insert({
-          wallet_id: walletId,
-          user_id: userId,
-          type: 'deposit',
-          amount_kobo: depositKobo,
-          balance_after_kobo: newBalanceKobo,
-          status: 'completed',
-          reference: ref,
-          description: desc
-        });
-      } catch (dbErr) {
-        console.warn('Wallet deposit DB fallback:', dbErr.message);
-      }
-    }
-
-    inMemoryWallets.set(userId, newBalanceKobo);
-
-    const userTxList = inMemoryTransactions.get(userId) || [];
-    userTxList.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'deposit',
-      amountKobo: depositKobo,
-      balanceAfterKobo: newBalanceKobo,
-      status: 'completed',
-      reference: ref,
-      description: desc,
-      createdAt: new Date().toISOString()
-    });
-    inMemoryTransactions.set(userId, userTxList);
-
-    res.json({
-      success: true,
-      message: `Successfully deposited ₦${(depositKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}!`,
-      newBalanceKobo,
-      balanceNGN: `₦${(newBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
-      reference: ref
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Error processing deposit' });
-  }
-});
-
-// 3. Withdraw from Wallet (Learner or Host)
-app.post('/api/wallet/withdraw', async (req, res) => {
-  try {
-    const { userId, amountKobo, amountNGN, bankName, accountNumber, accountName } = req.body || {};
-    if (!userId) return res.status(400).json({ error: 'User ID is required' });
-    if (!bankName || !accountNumber || !accountName) {
-      return res.status(400).json({ error: 'Bank name, account number, and account name are required' });
-    }
-
-    let withdrawKobo = parseInt(amountKobo, 10);
-    if (!withdrawKobo && amountNGN) {
-      withdrawKobo = Math.round(parseFloat(amountNGN) * 100);
-    }
-    if (!withdrawKobo || withdrawKobo <= 0) {
-      return res.status(400).json({ error: 'Withdrawal amount must be greater than zero' });
-    }
-
-    let currentBalanceKobo = inMemoryWallets.get(userId) || 0;
-    let walletId = null;
-
-    if (supabase) {
-      try {
-        const { data: w } = await supabase
-          .from('wallets')
-          .select('id, balance_kobo')
-          .eq('user_id', userId)
-          .maybeSingle();
-
-        if (w) {
-          walletId = w.id;
-          currentBalanceKobo = parseInt(w.balance_kobo, 10) || 0;
-        }
-      } catch (_) {}
-    }
-
-    if (currentBalanceKobo < withdrawKobo) {
-      return res.status(400).json({
-        error: `Insufficient wallet balance. Available: ₦${(currentBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}, Requested: ₦${(withdrawKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`
-      });
-    }
-
-    const newBalanceKobo = currentBalanceKobo - withdrawKobo;
-    const ref = `WTH-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const desc = `Withdrawal payout to ${bankName} (${accountNumber})`;
-
-    if (supabase) {
-      try {
-        await supabase
-          .from('wallets')
-          .update({ balance_kobo: newBalanceKobo, updated_at: new Date().toISOString() })
-          .eq('user_id', userId);
-
-        await supabase.from('wallet_transactions').insert({
-          wallet_id: walletId,
-          user_id: userId,
-          type: 'withdrawal',
-          amount_kobo: withdrawKobo,
-          balance_after_kobo: newBalanceKobo,
-          status: 'pending',
-          reference: ref,
-          description: desc
-        });
-
-        await supabase.from('payout_requests').insert({
-          user_id: userId,
-          amount_kobo: withdrawKobo,
-          bank_name: bankName,
-          account_number: accountNumber,
-          account_name: accountName,
-          status: 'pending'
-        });
-      } catch (err) {
-        console.warn('Withdrawal DB fallback:', err.message);
-      }
-    }
-
-    inMemoryWallets.set(userId, newBalanceKobo);
-    const userTxList = inMemoryTransactions.get(userId) || [];
-    userTxList.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'withdrawal',
-      amountKobo: withdrawKobo,
-      balanceAfterKobo: newBalanceKobo,
-      status: 'pending',
-      reference: ref,
-      description: desc,
-      createdAt: new Date().toISOString()
-    });
-    inMemoryTransactions.set(userId, userTxList);
-
-    res.json({
-      success: true,
-      message: `Withdrawal request for ₦${(withdrawKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} submitted successfully! Funds will be transferred to ${bankName} (${accountNumber}).`,
-      newBalanceKobo,
-      balanceNGN: `₦${(newBalanceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
-      reference: ref
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Error processing withdrawal' });
-  }
-});
-
-// 4. Get Wallet Transaction Ledger
-app.get('/api/wallet/transactions', async (req, res) => {
-  try {
-    const userId = req.query.userId;
-    if (!userId) return res.status(400).json({ error: 'User ID is required' });
-
-    let transactions = [];
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('wallet_transactions')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
-          .limit(100);
-
-        if (!error && data && data.length > 0) {
-          transactions = data;
-        }
-      } catch (_) {}
-    }
-
-    if (transactions.length === 0) {
-      transactions = inMemoryTransactions.get(userId) || [];
-    }
-
-    // Ensure every transaction has a reference number
-    transactions = transactions.map((tx, idx) => ({
-      ...tx,
-      reference: tx.reference || `RIMO-TX-${String(tx.id || idx).slice(0, 8).toUpperCase()}`
-    }));
-
-    res.json({
-      success: true,
-      transactions
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Error fetching transactions' });
-  }
-});
+app.get('/api/wallet/balance', walletRemovedHandler);
+app.post('/api/wallet/deposit', walletRemovedHandler);
+app.post('/api/wallet/withdraw', walletRemovedHandler);
+app.get('/api/wallet/transactions', walletRemovedHandler);
 
 // 4b. Unified Billing & Transaction History (Payments + Wallet Deposits/Withdrawals + Tickets + Earnings)
 const inMemoryTickets = new Map(); // userId => []
@@ -842,58 +573,20 @@ app.get('/api/billing/history', async (req, res) => {
     const allItems = [];
     const seenRefs = new Set();
 
-    // 1. Fetch wallet_transactions
-    let walletTxs = [];
-    if (supabase) {
-      try {
-        const { data } = await supabase
-          .from('wallet_transactions')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
-          .limit(200);
-        if (data) walletTxs = data;
-      } catch (_) {}
-    }
-    const memTxs = inMemoryTransactions.get(userId) || [];
-    const mergedWalletTxs = [...walletTxs, ...memTxs];
-
-    mergedWalletTxs.forEach((tx, idx) => {
-      const ref = tx.reference || `RIMO-WLT-${String(tx.id || idx).slice(0, 8).toUpperCase()}`;
-      if (seenRefs.has(ref)) return;
-      seenRefs.add(ref);
-      const txType = (tx.type || 'deposit').toLowerCase();
-      const isCredit = ['deposit', 'earning', 'refund'].includes(txType);
-      allItems.push({
-        id: tx.id || ref,
-        reference: ref,
-        type: txType,
-        categoryLabel: txType === 'deposit' ? 'Wallet Deposit'
-          : txType === 'withdrawal' ? 'Wallet Withdrawal'
-          : txType === 'earning' ? 'Creator Earning'
-          : txType === 'refund' ? 'Refund'
-          : txType === 'ticket' ? 'Event / Cohort Ticket'
-          : 'Program Purchase',
-        description: tx.description || 'Wallet Transaction',
-        amount_kobo: parseInt(tx.amount_kobo ?? tx.amountKobo ?? 0, 10) || 0,
-        direction: isCredit ? 'credit' : 'debit',
-        status: tx.status || 'completed',
-        created_at: tx.created_at || tx.createdAt || new Date().toISOString()
-      });
-    });
-
-    // 2. Fetch Paystack / direct payments table
+    // 1. Fetch Paystack / direct payments table (user as buyer or host)
     if (supabase) {
       try {
         const { data: payments } = await supabase
           .from('payments')
           .select('*')
-          .eq('user_id', userId)
           .order('created_at', { ascending: false })
-          .limit(200);
+          .limit(300);
 
         (payments || []).forEach((p, idx) => {
-          const ref = p.paystack_reference || `RIMO-PAY-${String(p.id || idx).slice(0, 8).toUpperCase()}`;
+          const isHost = p.metadata?.hostId === userId || p.metadata?.itemHostId === userId;
+          const isBuyer = p.user_id === userId;
+          if (!isBuyer && !isHost) return;
+          const ref = p.reference || p.paystack_reference || `RIMO-PAY-${String(p.id || idx).slice(0, 8).toUpperCase()}`;
           if (seenRefs.has(ref)) return;
           seenRefs.add(ref);
           const itemType = (p.item_type || 'course').toLowerCase();
@@ -1007,94 +700,10 @@ app.post('/api/tickets/purchase', async (req, res) => {
     const ref = `TKT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const ticketCode = `RIMO-TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-    let studentBal = inMemoryWallets.get(userId) || 0;
-    let studentWalletId = null;
-
-    if (supabase) {
-      try {
-        const { data: sW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', userId).maybeSingle();
-        if (sW) {
-          studentWalletId = sW.id;
-          studentBal = parseInt(sW.balance_kobo, 10) || 0;
-        }
-      } catch (_) {}
-    }
-
-    if (totalKobo > 0 && studentBal < totalKobo) {
-      return res.status(400).json({
-        error: `Insufficient wallet balance. Required: ₦${(totalKobo / 100).toLocaleString('en-NG')}, Available: ₦${(studentBal / 100).toLocaleString('en-NG')}. Please deposit into your wallet first.`
-      });
-    }
-
-    const newStudentBal = Math.max(0, studentBal - totalKobo);
-    const hostShareKobo = Math.round(totalKobo * 0.9);
-
     if (totalKobo > 0) {
-      inMemoryWallets.set(userId, newStudentBal);
-      const buyerTxList = inMemoryTransactions.get(userId) || [];
-      buyerTxList.unshift({
-        id: `tx-${Date.now()}`,
-        type: 'ticket',
-        amountKobo: totalKobo,
-        balanceAfterKobo: newStudentBal,
-        status: 'completed',
-        reference: ref,
-        description: `Ticket (${qty}x): ${itemTitle}`,
-        createdAt: new Date().toISOString()
+      return res.status(400).json({
+        error: 'Paid tickets must be purchased directly through Paystack checkout (/api/tickets/checkout).'
       });
-      inMemoryTransactions.set(userId, buyerTxList);
-
-      if (hostId && hostId !== userId) {
-        const hostPrev = inMemoryWallets.get(hostId) || 0;
-        const hostNew = hostPrev + hostShareKobo;
-        inMemoryWallets.set(hostId, hostNew);
-        const hostTxList = inMemoryTransactions.get(hostId) || [];
-        hostTxList.unshift({
-          id: `tx-host-${Date.now()}`,
-          type: 'earning',
-          amountKobo: hostShareKobo,
-          balanceAfterKobo: hostNew,
-          status: 'completed',
-          reference: `EARN-${ref}`,
-          description: `Ticket Sale (${qty}x): ${itemTitle}`,
-          createdAt: new Date().toISOString()
-        });
-        inMemoryTransactions.set(hostId, hostTxList);
-      }
-
-      if (supabase) {
-        try {
-          await supabase.from('wallets').upsert({ user_id: userId, balance_kobo: newStudentBal, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-          await supabase.from('wallet_transactions').insert({
-            wallet_id: studentWalletId,
-            user_id: userId,
-            type: 'ticket',
-            amount_kobo: totalKobo,
-            balance_after_kobo: newStudentBal,
-            status: 'completed',
-            reference: ref,
-            description: `Ticket (${qty}x): ${itemTitle}`
-          });
-
-          if (hostId && hostId !== userId) {
-            const { data: hW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', hostId).maybeSingle();
-            const hNewBal = (parseInt(hW?.balance_kobo, 10) || 0) + hostShareKobo;
-            await supabase.from('wallets').upsert({ user_id: hostId, balance_kobo: hNewBal, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-            await supabase.from('wallet_transactions').insert({
-              wallet_id: hW?.id || null,
-              user_id: hostId,
-              type: 'earning',
-              amount_kobo: hostShareKobo,
-              balance_after_kobo: hNewBal,
-              status: 'completed',
-              reference: `EARN-${ref}`,
-              description: `Ticket Sale (${qty}x): ${itemTitle}`
-            });
-          }
-        } catch (dbErr) {
-          console.warn('Ticket wallet DB sync fallback:', dbErr.message);
-        }
-      }
     }
 
     const ticketRecord = {
@@ -1166,110 +775,7 @@ app.get('/api/tickets/my', async (req, res) => {
   }
 });
 
-// 5. Pay for Course or Paid Meet using Wallet Balance
-app.post('/api/wallet/pay-course', async (req, res) => {
-  try {
-    const { userId, courseId, hostId, amountKobo, courseTitle } = req.body || {};
-    if (!userId || !courseId) {
-      return res.status(400).json({ error: 'User ID and Course ID are required' });
-    }
-
-    const priceKobo = parseInt(amountKobo, 10) || 0;
-    let studentBal = inMemoryWallets.get(userId) || 0;
-    let studentWalletId = null;
-    let hostWalletId = null;
-
-    if (supabase) {
-      try {
-        const { data: sW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', userId).maybeSingle();
-        if (sW) {
-          studentWalletId = sW.id;
-          studentBal = parseInt(sW.balance_kobo, 10) || 0;
-        }
-      } catch (_) {}
-    }
-
-    if (priceKobo > 0 && studentBal < priceKobo) {
-      return res.status(400).json({
-        error: `Insufficient wallet balance. You have ₦${(studentBal / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}, but this course requires ₦${(priceKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}. Please deposit funds first.`
-      });
-    }
-
-    const newStudentBalance = Math.max(0, studentBal - priceKobo);
-    const hostShareKobo = Math.round(priceKobo * 0.9); // 90% creator, 10% platform
-    const platformFeeKobo = priceKobo - hostShareKobo;
-    const ref = `CRS-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    if (supabase) {
-      try {
-        if (priceKobo > 0) {
-          await supabase.from('wallets').update({ balance_kobo: newStudentBalance, updated_at: new Date().toISOString() }).eq('user_id', userId);
-          await supabase.from('wallet_transactions').insert({
-            wallet_id: studentWalletId,
-            user_id: userId,
-            type: 'purchase',
-            amount_kobo: priceKobo,
-            balance_after_kobo: newStudentBalance,
-            status: 'completed',
-            reference: ref,
-            description: `Enrolled in Course: ${courseTitle || courseId}`
-          });
-
-          if (hostId && hostId !== userId) {
-            const { data: hW } = await supabase.from('wallets').select('id, balance_kobo').eq('user_id', hostId).maybeSingle();
-            let hostNewBal = hostShareKobo;
-            if (hW) {
-              hostWalletId = hW.id;
-              hostNewBal = (parseInt(hW.balance_kobo, 10) || 0) + hostShareKobo;
-              await supabase.from('wallets').update({ balance_kobo: hostNewBal, updated_at: new Date().toISOString() }).eq('user_id', hostId);
-            } else {
-              const { data: createdHW } = await supabase.from('wallets').insert({ user_id: hostId, balance_kobo: hostShareKobo }).select().single();
-              if (createdHW) hostWalletId = createdHW.id;
-            }
-
-            await supabase.from('wallet_transactions').insert({
-              wallet_id: hostWalletId,
-              user_id: hostId,
-              type: 'earning',
-              amount_kobo: hostShareKobo,
-              fee_kobo: platformFeeKobo,
-              balance_after_kobo: hostNewBal,
-              status: 'completed',
-              reference: ref,
-              description: `Earnings from Course Enrollment: ${courseTitle || courseId}`
-            });
-            inMemoryWallets.set(hostId, (inMemoryWallets.get(hostId) || 0) + hostShareKobo);
-          }
-        }
-
-        await supabase.from('enrollments').upsert({
-          student_id: userId,
-          course_id: courseId
-        }, { onConflict: 'student_id,course_id' });
-
-        await supabase.from('access_grants').upsert({
-          user_id: userId,
-          item_type: 'course',
-          item_id: courseId,
-          source: 'wallet'
-        }, { onConflict: 'user_id,item_type,item_id' });
-      } catch (dbErr) {
-        console.warn('pay-course DB fallback:', dbErr.message);
-      }
-    }
-
-    inMemoryWallets.set(userId, newStudentBalance);
-
-    res.json({
-      success: true,
-      message: `Enrolled in "${courseTitle || 'Course'}" successfully!`,
-      newBalanceKobo: newStudentBalance,
-      balanceNGN: `₦${(newStudentBalance / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'Error processing course payment' });
-  }
-});
+app.post('/api/wallet/pay-course', walletRemovedHandler);
 
 // 6. Robust Course Creation Endpoint
 app.post('/api/courses/create', async (req, res) => {
@@ -2981,8 +2487,9 @@ app.post('/api/payments/initialize', async (req, res) => {
     const callbackUrl = redirectUrl || `http://localhost:${PORT}/checkout-callback.html`;
 
     // Record pending transaction in Supabase
+    let paymentId = null;
     if (supabase) {
-      await supabase.from('payments').insert({
+      const { data: insertedPay } = await supabase.from('payments').insert({
         user_id: userId,
         item_type: itemType,
         item_id: itemId,
@@ -2993,8 +2500,9 @@ app.post('/api/payments/initialize', async (req, res) => {
         reference,
         status: 'pending',
         customer_email: userEmail,
-        metadata: { itemTitle, itemType, itemId, userId }
-      });
+        metadata: { itemTitle, itemType, itemId, userId, hostId: itemHostId }
+      }).select('id').maybeSingle();
+      paymentId = insertedPay?.id || null;
     }
 
     // Check if host has an automated settlement subaccount configured
@@ -3055,12 +2563,16 @@ app.post('/api/payments/initialize', async (req, res) => {
 
       const paystackData = await paystackRes.json();
       if (!paystackData.status) {
+        if (supabase) {
+          await supabase.from('payments').update({ status: 'failed' }).eq('reference', reference);
+        }
         throw new Error(paystackData.message || 'Paystack initialization failed');
       }
 
       return res.json({
         authorization_url: paystackData.data.authorization_url,
         access_code: paystackData.data.access_code,
+        paymentId,
         reference,
         split_details: hostSubaccountCode ? { platform_cut_kobo: platformCutKobo, host_share_kobo: hostShareKobo } : null
       });
@@ -3196,6 +2708,36 @@ app.get('/api/payments/verify/:reference', async (req, res) => {
   }
 });
 
+// Track Payment by Reference or ID
+app.get('/api/payments/track/:reference', async (req, res) => {
+  try {
+    const ref = String(req.params.reference || '').trim();
+    if (!ref) return res.status(400).json({ error: 'Payment reference is required' });
+    if (!supabase) return res.status(404).json({ error: 'Database unavailable' });
+
+    const { data: payment, error } = await supabase
+      .from('payments')
+      .select('id, reference, status, amount_kobo, currency, item_type, item_id, customer_email, channel, paid_at, refunded_at, created_at, metadata')
+      .or(`reference.eq.${ref},id.eq.${ref}`)
+      .maybeSingle();
+
+    if (error) return res.status(500).json({ error: error.message });
+    if (!payment) return res.status(404).json({ error: 'Payment not found' });
+
+    res.json({
+      payment: {
+        ...payment,
+        paymentId: payment.id,
+        reference: payment.reference,
+        succeeded: payment.status === 'success',
+        failed: payment.status === 'failed'
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Error tracking payment' });
+  }
+});
+
 /**
  * 3. Paystack Webhook Handler (Source of Truth)
  * POST /api/webhooks/paystack
@@ -3327,6 +2869,18 @@ app.post('/api/webhooks/paystack', async (req, res) => {
             }
           }
         }
+      }
+    } else if (eventType === 'charge.failed') {
+      const reference = data.reference;
+      console.log(`Paystack Webhook: charge.failed for ref ${reference}`);
+      if (supabase && reference) {
+        await supabase
+          .from('payments')
+          .update({
+            status: 'failed',
+            channel: data.channel || null
+          })
+          .eq('reference', reference);
       }
     } else if (eventType === 'refund.processed' || eventType === 'charge.refunded') {
       const reference = data.reference;

@@ -619,7 +619,6 @@ export async function initDashboardApp() {
   setupCourseCreation();
   setupCohortsManager();
   setupHostPayoutSettings();
-  setupWalletManager();
   setupNotificationsManager();
   setupEventsAndShareLinks();
   setupE3PaymentsAndCoupons();
@@ -631,7 +630,6 @@ export async function initDashboardApp() {
 
   // Load initial data
   loadOverviewData();
-  loadWalletData();
 
   // Start automatic inactivity logout monitor
   initInactivityAutoLogout();
@@ -890,8 +888,6 @@ export function switchView(viewName) {
     loadLibraryData();
   } else if (viewName === 'billing') {
     loadBillingData();
-  } else if (viewName === 'wallet') {
-    loadWalletData();
   } else if (viewName === 'settings') {
     loadSettingsData();
   }
@@ -1777,16 +1773,24 @@ function renderFilteredBillingTable() {
   const typeFilter = (document.getElementById('billing-filter-type')?.value || 'all').toLowerCase();
 
   const filtered = allBillingTransactions.filter(tx => {
-    if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+    const txStatus = (tx.status || '').toLowerCase();
+    if (typeFilter.startsWith('status:')) {
+      const wanted = typeFilter.slice(7);
+      if (wanted === 'success' && !['completed', 'success', 'paid'].includes(txStatus)) return false;
+      if (wanted === 'failed' && txStatus !== 'failed') return false;
+      if (wanted === 'pending' && txStatus !== 'pending') return false;
+    } else if (typeFilter !== 'all' && tx.type !== typeFilter) {
+      return false;
+    }
     if (query) {
-      const hay = `${tx.reference} ${tx.categoryLabel} ${tx.description} ${tx.status} ${(tx.amount_kobo / 100)}`.toLowerCase();
+      const hay = `${tx.id || ''} ${tx.reference} ${tx.categoryLabel} ${tx.description} ${tx.status} ${(tx.amount_kobo / 100)}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
   });
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No matching transactions found.</td></tr>`;
+    listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No matching payments found.</td></tr>`;
     return;
   }
 
@@ -1794,15 +1798,23 @@ function renderFilteredBillingTable() {
     const isCredit = tx.direction === 'credit';
     const amtFormatted = `₦${(tx.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const dateText = tx.created_at ? new Date(tx.created_at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-    const statusOk = ['completed', 'success', 'paid'].includes((tx.status || '').toLowerCase());
+    const st = (tx.status || 'pending').toLowerCase();
+    const isOk = ['completed', 'success', 'paid'].includes(st);
+    const isFailed = st === 'failed';
+    const statusLabel = isOk ? 'SUCCEEDED' : isFailed ? 'FAILED' : st.toUpperCase();
+    const statusStyle = isOk
+      ? 'background:rgba(5,150,105,0.12); color:#059669;'
+      : isFailed
+        ? 'background:rgba(220,38,38,0.12); color:#dc2626;'
+        : 'background:rgba(217,119,6,0.14); color:#d97706;';
     return `
       <tr>
         <td style="font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap;">${escapeHtml(dateText)}</td>
         <td><code style="font-family: var(--font-mono); font-size: 0.8rem; background: #f1f5f9; padding: 0.2rem 0.45rem; border-radius: 6px; color: var(--navy-dark); font-weight: 700;">${escapeHtml(tx.reference)}</code></td>
         <td><span class="badge-role ${isCredit ? 'badge-student' : 'badge-host'}" style="font-size: 0.72rem;">${escapeHtml(tx.categoryLabel || tx.type.toUpperCase())}</span></td>
         <td style="font-size: 0.85rem; color: var(--navy-dark); max-width: 280px;">${escapeHtml(tx.description)}</td>
-        <td style="font-weight: 800; color: ${isCredit ? '#059669' : 'var(--navy-dark)'}; white-space: nowrap;">${isCredit ? '+' : '-'}${amtFormatted}</td>
-        <td><span class="badge-role ${statusOk ? 'badge-student' : 'badge-host'}">${escapeHtml((tx.status || 'completed').toUpperCase())}</span></td>
+        <td style="font-weight: 800; color: ${isCredit ? '#059669' : 'var(--navy-dark)'}; white-space: nowrap;">${isCredit ? '+' : ''}${amtFormatted}</td>
+        <td><span class="badge-role" style="${statusStyle}">${escapeHtml(statusLabel)}</span></td>
       </tr>
     `;
   }).join('');
@@ -1856,7 +1868,7 @@ async function loadBillingData() {
     document.getElementById('btn-export-billing-csv')?.addEventListener('click', exportBillingCsv);
   }
 
-  listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading all wallet &amp; payment history...</td></tr>`;
+  listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading payment history...</td></tr>`;
 
   try {
     const { data } = await apiFetch(`/api/billing/history?userId=${encodeURIComponent(currentUser.user.id)}`);
@@ -2215,302 +2227,6 @@ window.closeCreateCourseModal = function() {
   const m = document.getElementById('modal-create-course');
   if (m) m.classList.remove('active');
 };
-
-// Global Wallet modal triggers
-window.openWalletModal = function() {
-  const m = document.getElementById('modal-wallet');
-  if (m) m.classList.add('active');
-  loadWalletData();
-};
-window.closeWalletModal = function() {
-  const m = document.getElementById('modal-wallet');
-  if (m) m.classList.remove('active');
-};
-
-// --- 10. UNIFIED WALLET MANAGER ---
-let currentWalletBalanceKobo = 0;
-let isWalletHidden = localStorage.getItem('rimostage_wallet_hidden') === 'true';
-
-// Global Wallet Eye Toggle
-window.toggleWalletVisibility = function(e) {
-  if (e) {
-    e.stopPropagation();
-    e.preventDefault();
-  }
-  isWalletHidden = !isWalletHidden;
-  localStorage.setItem('rimostage_wallet_hidden', isWalletHidden ? 'true' : 'false');
-  updateWalletDisplays();
-};
-
-function formatPriceCompact(naira) {
-  if (naira >= 1_000_000_000) {
-    return `₦${(naira / 1_000_000_000).toFixed(1).replace(/\.0$/, '')}B`;
-  }
-  if (naira >= 1_000_000) {
-    return `₦${(naira / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  }
-  if (naira >= 100_000) {
-    return `₦${(naira / 1_000).toFixed(0)}k`;
-  }
-  return `₦${naira.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function updateWalletDisplays() {
-  const nairaVal = currentWalletBalanceKobo / 100;
-  const fullFormatted = `₦${nairaVal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const displayVal = isWalletHidden ? '••••••' : fullFormatted;
-  const compactVal = isWalletHidden ? '••••••' : formatPriceCompact(nairaVal);
-
-  // Update text everywhere
-  document.querySelectorAll('.wallet-balance-display').forEach(el => {
-    el.textContent = displayVal;
-  });
-
-  const sidebarPill = document.getElementById('sidebar-wallet-pill');
-  if (sidebarPill) {
-    sidebarPill.textContent = compactVal;
-    sidebarPill.title = fullFormatted;
-  }
-
-  const walletCardBal = document.getElementById('wallet-view-balance-text');
-  if (walletCardBal) walletCardBal.textContent = displayVal;
-
-  const modalBal = document.getElementById('modal-wallet-balance-text');
-  if (modalBal) modalBal.textContent = displayVal;
-
-  // Update eye icons
-  const openEyeSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
-  const closedEyeSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
-
-  document.querySelectorAll('.wallet-eye-toggle-btn').forEach(btn => {
-    btn.innerHTML = isWalletHidden ? closedEyeSvg : openEyeSvg;
-    btn.title = isWalletHidden ? 'Show Wallet Balance' : 'Hide Wallet Balance';
-    btn.setAttribute('aria-label', isWalletHidden ? 'Show Wallet Balance' : 'Hide Wallet Balance');
-  });
-}
-
-export async function loadWalletData() {
-  if (!currentUser) return;
-  try {
-    const apiBase = getApiBaseUrl();
-    const res = await fetch(`${apiBase}/api/wallet/balance?userId=${encodeURIComponent(currentUser.user.id)}`);
-    if (res.ok) {
-      const data = await res.json();
-      currentWalletBalanceKobo = data.balanceKobo || 0;
-      updateWalletDisplays();
-    }
-
-    await loadWalletTransactions();
-  } catch (err) {
-    console.warn('Could not load wallet data:', err);
-  }
-}
-
-async function loadWalletTransactions() {
-  const listEl = document.getElementById('wallet-transactions-list');
-  if (!listEl || !currentUser) return;
-
-  try {
-    const apiBase = getApiBaseUrl();
-    const res = await fetch(`${apiBase}/api/wallet/transactions?userId=${encodeURIComponent(currentUser.user.id)}`);
-    if (res.ok) {
-      const data = await res.json();
-      const txs = data.transactions || [];
-      if (txs.length === 0) {
-        listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No wallet transactions recorded yet.</td></tr>`;
-        return;
-      }
-
-      listEl.innerHTML = txs.map(tx => {
-        const amtKobo = tx.amount_kobo || tx.amountKobo || 0;
-        const isCredit = ['deposit', 'earning', 'refund'].includes(tx.type);
-        const amtDisplay = `${isCredit ? '+' : '-'} ₦${(amtKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
-        const typeBadge = isCredit ? 'badge-student' : 'badge-host';
-        const dateStr = tx.created_at ? new Date(tx.created_at).toLocaleString() : new Date().toLocaleString();
-        const txJsonStr = encodeURIComponent(JSON.stringify(tx));
-
-        return `
-          <tr>
-            <td><span class="badge-role ${typeBadge}" style="font-size: 0.72rem; text-transform: uppercase;">${escapeHtml(tx.type)}</span></td>
-            <td style="font-size: 0.85rem; font-weight: 600; color: var(--navy-dark);">${escapeHtml(tx.description || tx.reference || 'Wallet Activity')}</td>
-            <td style="font-size: 0.85rem; font-weight: 700; color: ${isCredit ? '#059669' : '#dc2626'};">${amtDisplay}</td>
-            <td style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(tx.status || 'completed')}</td>
-            <td style="font-size: 0.78rem; color: var(--text-muted);">${dateStr}</td>
-            <td>
-              <button class="btn btn-secondary btn-sm" onclick="window.openWalletReceipt('${txJsonStr}')" style="font-size: 0.72rem; padding: 0.25rem 0.65rem; font-weight: 700; white-space: nowrap;">
-                 Receipt
-              </button>
-            </td>
-          </tr>
-        `;
-      }).join('');
-    }
-  } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Could not load transaction ledger.</td></tr>`;
-  }
-}
-
-function setupWalletManager() {
-  // Preset buttons
-  document.querySelectorAll('.wallet-preset-btn').forEach(btn => {
-    btn.onclick = () => {
-      const input = document.getElementById('wallet-deposit-amount');
-      if (input) input.value = btn.dataset.amt;
-      const modalInput = document.getElementById('modal-deposit-amount');
-      if (modalInput) modalInput.value = btn.dataset.amt;
-    };
-  });
-
-  // Modal deposit form
-  const modalDepositForm = document.getElementById('form-modal-wallet-deposit');
-  if (modalDepositForm) {
-    modalDepositForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const amtInput = document.getElementById('modal-deposit-amount');
-      const amtNGN = parseFloat(amtInput?.value || 0);
-      if (!amtNGN || amtNGN <= 0) {
-        alert('Please enter a valid deposit amount in ₦');
-        return;
-      }
-
-      const btn = document.getElementById('btn-modal-deposit-submit');
-      btn.disabled = true;
-      btn.textContent = 'Processing Deposit...';
-
-      try {
-        const apiBase = getApiBaseUrl();
-        const res = await fetch(`${apiBase}/api/wallet/deposit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: currentUser.user.id,
-            amountNGN: amtNGN,
-            description: 'Direct Wallet Deposit'
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || 'Deposit failed');
-        }
-
-        alert(`Celebrate Deposit of ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} successful!`);
-        modalDepositForm.reset();
-        window.closeWalletModal();
-        await loadWalletData();
-      } catch (err) {
-        alert(err.message || 'Deposit error');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Deposit Funds';
-      }
-    });
-  }
-
-  // Panel Deposit form (View)
-  const depositForm = document.getElementById('form-wallet-deposit');
-  if (depositForm) {
-    depositForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const amtInput = document.getElementById('wallet-deposit-amount');
-      const amtNGN = parseFloat(amtInput?.value || 0);
-      if (!amtNGN || amtNGN <= 0) {
-        alert('Please enter a valid deposit amount in ₦');
-        return;
-      }
-
-      const btn = document.getElementById('btn-wallet-deposit-submit');
-      btn.disabled = true;
-      btn.textContent = 'Processing Deposit...';
-
-      try {
-        const apiBase = getApiBaseUrl();
-        const res = await fetch(`${apiBase}/api/wallet/deposit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: currentUser.user.id,
-            amountNGN: amtNGN,
-            description: 'Direct Wallet Deposit'
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || 'Deposit failed');
-        }
-
-        alert(`Celebrate Deposit of ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} successful!`);
-        depositForm.reset();
-        await loadWalletData();
-      } catch (err) {
-        alert(err.message || 'Deposit error');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Deposit Funds';
-      }
-    });
-  }
-
-  // Withdraw form
-  const withdrawForm = document.getElementById('form-wallet-withdraw');
-  if (withdrawForm) {
-    withdrawForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const amtInput = document.getElementById('wallet-withdraw-amount');
-      const bankInput = document.getElementById('wallet-withdraw-bank');
-      const accNumInput = document.getElementById('wallet-withdraw-acc-num');
-      const accNameInput = document.getElementById('wallet-withdraw-acc-name');
-
-      const amtNGN = parseFloat(amtInput?.value || 0);
-      const bankName = bankInput?.value.trim();
-      const accountNumber = accNumInput?.value.trim();
-      const accountName = accNameInput?.value.trim();
-
-      if (!amtNGN || amtNGN <= 0) {
-        alert('Please enter a withdrawal amount in ₦');
-        return;
-      }
-      if (!bankName || !accountNumber || !accountName) {
-        alert('Please enter complete bank payout details');
-        return;
-      }
-
-      const btn = document.getElementById('btn-wallet-withdraw-submit');
-      btn.disabled = true;
-      btn.textContent = 'Submitting Request...';
-
-      try {
-        const apiBase = getApiBaseUrl();
-        const res = await fetch(`${apiBase}/api/wallet/withdraw`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: currentUser.user.id,
-            amountNGN: amtNGN,
-            bankName,
-            accountNumber,
-            accountName
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || 'Withdrawal request failed');
-        }
-
-        alert(`✓ Payout request for ₦${amtNGN.toLocaleString('en-NG', { minimumFractionDigits: 2 })} submitted successfully! Funds will be routed to ${bankName} (${accountNumber}).`);
-        withdrawForm.reset();
-        await loadWalletData();
-      } catch (err) {
-        alert(err.message || 'Withdrawal error');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Request Withdrawal';
-      }
-    });
-  }
-}
 
 // Global hook for inline buttons
 window.switchDashboardView = switchView;
@@ -3102,28 +2818,3 @@ function formatNotifTime(date) {
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
   return date.toLocaleDateString('en-NG', { day: 'numeric', month: 'short' });
 }
-
-// ===== WALLET PRINTABLE RECEIPT GENERATOR =====
-window.openWalletReceipt = function(txJsonEncoded) {
-  try {
-    const tx = JSON.parse(decodeURIComponent(txJsonEncoded));
-    const name = currentUser?.profile?.full_name || currentUser?.user?.email?.split('@')[0] || 'Valued Learner';
-    const email = currentUser?.user?.email || '';
-    const amtKobo = tx.amount_kobo || tx.amountKobo || (tx.amount ? Math.round(parseFloat(tx.amount) * 100) : 0);
-
-    const query = new URLSearchParams({
-      amount: String(amtKobo),
-      type: tx.type || 'transaction',
-      ref: tx.reference || tx.id || ('TX-' + Date.now()),
-      name,
-      email,
-      desc: tx.description || tx.type || 'Rimostage Wallet Transaction',
-      date: tx.created_at || new Date().toISOString()
-    });
-
-    window.open(`receipt.html?${query.toString()}`, '_blank', 'width=740,height=820');
-  } catch (err) {
-    console.error('Could not generate receipt:', err);
-    alert('Unable to load receipt details.');
-  }
-};

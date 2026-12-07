@@ -188,7 +188,7 @@ function renderHeroMeta() {
     }
   }
 
-  // Gallery thumbnails (Selfany style)
+  // Gallery thumbnails (Rimostage)
   const galleryWrap = document.getElementById('program-gallery-thumbs');
   if (galleryWrap) {
     const rawGallery = Array.isArray(cohortData.gallery_images) ? cohortData.gallery_images : [];
@@ -197,7 +197,7 @@ function renderHeroMeta() {
     if (uniqueImgs.length > 0) {
       galleryWrap.style.display = 'flex';
       galleryWrap.innerHTML = uniqueImgs.map((imgUrl, idx) => `
-        <img src="${escapeHtml(imgUrl)}" alt="Preview ${idx + 1}" class="selfany-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="document.getElementById('program-banner-img').src='${escapeHtml(imgUrl)}'; document.getElementById('program-banner-img').style.display='block'; document.getElementById('program-banner-fallback').style.display='none'; document.querySelectorAll('#program-gallery-thumbs .selfany-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
+        <img src="${escapeHtml(imgUrl)}" alt="Preview ${idx + 1}" class="rimo-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="document.getElementById('program-banner-img').src='${escapeHtml(imgUrl)}'; document.getElementById('program-banner-img').style.display='block'; document.getElementById('program-banner-fallback').style.display='none'; document.querySelectorAll('#program-gallery-thumbs .rimo-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
       `).join('');
     } else {
       galleryWrap.style.display = 'none';
@@ -246,7 +246,7 @@ function renderHeroMeta() {
     }
   }
 
-  // Host / Creator Profile (Selfany 2-Column Style)
+  // Host / Creator Profile (rimostage 2-Column Style)
   const hostName = cohortData.host_name || cohortData.profiles?.full_name || 'Instructor';
   const creatorNameEl = document.getElementById('creator-name');
   if (creatorNameEl) creatorNameEl.textContent = hostName;

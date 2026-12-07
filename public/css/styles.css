@@ -2175,11 +2175,11 @@ a:hover {
 }
 
 /* ========================================================
-   SELFANY.COM CREATOR & BANNER 2-COLUMN LAYOUT
+   rimostage.COM CREATOR & BANNER 2-COLUMN LAYOUT
    High credibility creator layout with circular avatar,
    verified badge, 16:9 banner, and ticket access pass.
    ======================================================== */
-.selfany-layout-wrapper {
+.rimo-layout-wrapper {
   display: grid;
   grid-template-columns: 310px 1fr;
   gap: 2.75rem;
@@ -2187,18 +2187,11 @@ a:hover {
   margin: 1.5rem auto 4rem auto;
   padding: 0 1.5rem;
   align-items: start;
+  position: relative;
+  z-index: 1;
 }
 
-@media (max-width: 860px) {
-  .selfany-layout-wrapper {
-    grid-template-columns: 1fr;
-    gap: 1.75rem;
-    padding: 0 1rem;
-    margin-top: 1rem;
-  }
-}
-
-.selfany-creator-sidebar {
+.rimo-creator-sidebar {
   background: #ffffff;
   border: 1px solid var(--border-color);
   border-radius: 20px;
@@ -2208,16 +2201,47 @@ a:hover {
   position: sticky;
   top: 90px;
   height: fit-content;
+  z-index: 10;
 }
 
-.selfany-avatar-wrapper {
+@media (max-width: 860px) {
+  .rimo-layout-wrapper {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+    padding: 4.5rem 1rem 2.5rem 1rem !important;
+    margin-top: 0;
+  }
+
+  .rimo-creator-sidebar {
+    position: static !important;
+    top: auto !important;
+    z-index: 1;
+    padding: 1.5rem 1.15rem;
+  }
+
+  .rimo-avatar-wrapper,
+  .rimo-creator-avatar,
+  .rimo-avatar-fallback {
+    width: 96px !important;
+    height: 96px !important;
+  }
+
+  .rimo-ticket-row,
+  .rimo-signature-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.65rem;
+  }
+}
+
+.rimo-avatar-wrapper {
   margin: 0 auto 1.25rem auto;
   width: 140px;
   height: 140px;
   position: relative;
 }
 
-.selfany-creator-avatar {
+.rimo-creator-avatar {
   width: 140px;
   height: 140px;
   border-radius: 50%;
@@ -2227,7 +2251,7 @@ a:hover {
   display: block;
 }
 
-.selfany-avatar-fallback {
+.rimo-avatar-fallback {
   width: 140px;
   height: 140px;
   border-radius: 50%;
@@ -2242,7 +2266,7 @@ a:hover {
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
 }
 
-.selfany-creator-title-row {
+.rimo-creator-title-row {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2250,7 +2274,7 @@ a:hover {
   margin-bottom: 0.35rem;
 }
 
-.selfany-creator-name {
+.rimo-creator-name {
   font-size: 1.35rem;
   font-weight: 800;
   color: var(--navy-dark);
@@ -2258,14 +2282,14 @@ a:hover {
   margin: 0;
 }
 
-.selfany-verified-badge {
+.rimo-verified-badge {
   display: inline-flex;
   align-items: center;
   color: #2563eb;
   flex-shrink: 0;
 }
 
-.selfany-creator-bio {
+.rimo-creator-bio {
   font-size: 0.88rem;
   color: var(--text-secondary);
   line-height: 1.55;
@@ -2273,7 +2297,7 @@ a:hover {
   margin-bottom: 1.25rem;
 }
 
-.selfany-trust-box {
+.rimo-trust-box {
   background: #f8fafc;
   border: 1px solid var(--border-color);
   border-radius: 12px;
@@ -2285,7 +2309,7 @@ a:hover {
   text-align: left;
 }
 
-.selfany-trust-item {
+.rimo-trust-item {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2294,7 +2318,7 @@ a:hover {
   color: var(--navy-dark);
 }
 
-.selfany-share-card {
+.rimo-share-card {
   background: #f8fafc;
   border: 1px solid var(--border-color);
   border-radius: 12px;
@@ -2302,7 +2326,7 @@ a:hover {
   text-align: left;
 }
 
-.selfany-share-label {
+.rimo-share-label {
   font-size: 0.72rem;
   text-transform: uppercase;
   font-weight: 700;
@@ -2311,12 +2335,12 @@ a:hover {
   margin-bottom: 0.4rem;
 }
 
-.selfany-share-input-group {
+.rimo-share-input-group {
   display: flex;
   gap: 0.4rem;
 }
 
-.selfany-share-input {
+.rimo-share-input {
   flex: 1;
   font-size: 0.78rem;
   padding: 0.4rem 0.6rem;
@@ -2330,7 +2354,7 @@ a:hover {
   white-space: nowrap;
 }
 
-.selfany-copy-btn {
+.rimo-copy-btn {
   background: var(--navy-dark);
   color: #ffffff;
   border: none;
@@ -2343,11 +2367,11 @@ a:hover {
   white-space: nowrap;
 }
 
-.selfany-copy-btn:hover {
+.rimo-copy-btn:hover {
   background: var(--blue-primary);
 }
 
-.selfany-copy-feedback {
+.rimo-copy-feedback {
   font-size: 0.72rem;
   font-weight: 700;
   color: #059669;
@@ -2355,11 +2379,13 @@ a:hover {
 }
 
 /* Right Content */
-.selfany-main-content {
+.rimo-main-content {
   min-width: 0;
+  position: relative;
+  z-index: 2;
 }
 
-.selfany-banner-container {
+.rimo-banner-container {
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 18px;
@@ -2369,20 +2395,21 @@ a:hover {
   margin-bottom: 1.5rem;
   border: 1px solid var(--border-color);
   position: relative;
+  z-index: 1;
 }
 
-.selfany-banner-image {
+.rimo-banner-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.selfany-title-section {
+.rimo-title-section {
   margin-bottom: 1.25rem;
 }
 
-.selfany-program-title {
+.rimo-program-title {
   font-size: 1.95rem;
   font-weight: 800;
   color: var(--navy-dark);
@@ -2391,7 +2418,7 @@ a:hover {
   letter-spacing: -0.015em;
 }
 
-.selfany-ticket-card {
+.rimo-ticket-card {
   border: 1.5px solid var(--navy-dark);
   border-radius: 14px;
   padding: 1.5rem;
@@ -2400,7 +2427,7 @@ a:hover {
   box-shadow: 0 4px 18px rgba(5, 13, 33, 0.04);
 }
 
-.selfany-ticket-row {
+.rimo-ticket-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2409,7 +2436,7 @@ a:hover {
   gap: 0.5rem;
 }
 
-.selfany-ticket-label {
+.rimo-ticket-label {
   font-size: 1.1rem;
   font-weight: 800;
   color: var(--navy-dark);
@@ -2418,26 +2445,26 @@ a:hover {
   gap: 0.6rem;
 }
 
-.selfany-ticket-price {
+.rimo-ticket-price {
   color: var(--blue-primary);
   font-size: 1.15rem;
 }
 
-.selfany-urgency-badge {
+.rimo-urgency-badge {
   font-size: 0.85rem;
   font-weight: 700;
   color: #dc2626;
   letter-spacing: 0.01em;
 }
 
-.selfany-ticket-desc {
+.rimo-ticket-desc {
   font-size: 0.9rem;
   color: var(--text-secondary);
   line-height: 1.55;
   margin-bottom: 1.25rem;
 }
 
-.selfany-editorial-section {
+.rimo-editorial-section {
   background: #ffffff;
   border: 1px solid var(--border-color);
   border-radius: 16px;
@@ -2446,13 +2473,13 @@ a:hover {
   box-shadow: var(--shadow-sm);
 }
 
-.selfany-editorial-body {
+.rimo-editorial-body {
   font-size: 0.98rem;
   line-height: 1.75;
   color: #334155;
 }
 
-.selfany-signature-card {
+.rimo-signature-card {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2462,7 +2489,7 @@ a:hover {
   gap: 1rem;
 }
 
-.selfany-mini-avatar {
+.rimo-mini-avatar {
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -2471,7 +2498,7 @@ a:hover {
   box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
 
-.selfany-payment-methods-badge {
+.rimo-payment-methods-badge {
   font-size: 0.82rem;
   color: var(--text-secondary);
   background: #f8fafc;
@@ -2913,7 +2940,7 @@ a:hover {
   .meet-countdown-bar > div {
     border-left: none !important;
     padding-left: 0 !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
     padding-top: 0.75rem;
     width: 100%;
   }
@@ -2953,6 +2980,26 @@ a:hover {
   }
 
   /* Ensure inputs, buttons, and preset buttons adapt nicely on small screens */
+  .rimo-program-title {
+    font-size: 1.4rem !important;
+    line-height: 1.25;
+  }
+
+  .rimo-ticket-card,
+  .rimo-editorial-section,
+  .rimo-signature-card {
+    padding: 1.1rem;
+  }
+
+  .rimo-share-input-group {
+    flex-wrap: wrap;
+  }
+
+  .rimo-share-input {
+    min-width: 0;
+    width: 100%;
+  }
+
   .form-control {
     font-size: 0.95rem;
     padding: 0.6rem 0.85rem;
@@ -3426,8 +3473,8 @@ a:hover {
   color: #d97706;
 }
 
-/* Selfany Gallery Thumbnails Row */
-.selfany-gallery-thumbs {
+/* rimostage Gallery Thumbnails Row */
+.rimo-gallery-thumbs {
   display: flex;
   gap: 0.65rem;
   margin-top: 0.75rem;
@@ -3435,7 +3482,7 @@ a:hover {
   flex-wrap: wrap;
 }
 
-.selfany-gallery-thumb {
+.rimo-gallery-thumb {
   width: 68px;
   height: 68px;
   border-radius: 10px;
@@ -3445,8 +3492,8 @@ a:hover {
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
-.selfany-gallery-thumb:hover,
-.selfany-gallery-thumb.active {
+.rimo-gallery-thumb:hover,
+.rimo-gallery-thumb.active {
   border-color: var(--blue-primary);
   transform: translateY(-2px);
 }

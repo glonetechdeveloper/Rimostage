@@ -149,7 +149,7 @@ async function loadMeetDetails(id, code) {
     if (uniqueImgs.length > 0) {
       galleryWrap.style.display = 'flex';
       galleryWrap.innerHTML = uniqueImgs.map((imgUrl, idx) => `
-        <img src="${escapeHtml(imgUrl)}" alt="Event photo ${idx + 1}" class="selfany-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="document.getElementById('program-banner-img').src='${escapeHtml(imgUrl)}'; document.getElementById('program-banner-img').style.display='block'; document.getElementById('program-banner-fallback').style.display='none'; document.querySelectorAll('#program-gallery-thumbs .selfany-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
+        <img src="${escapeHtml(imgUrl)}" alt="Event photo ${idx + 1}" class="rimo-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="document.getElementById('program-banner-img').src='${escapeHtml(imgUrl)}'; document.getElementById('program-banner-img').style.display='block'; document.getElementById('program-banner-fallback').style.display='none'; document.querySelectorAll('#program-gallery-thumbs .rimo-gallery-thumb').forEach(el=>el.classList.remove('active')); this.classList.add('active');">
       `).join('');
     } else {
       galleryWrap.style.display = 'none';
@@ -207,7 +207,7 @@ async function loadMeetDetails(id, code) {
   // Calendar Sync (Google Cal & iCal export)
   setupCalendarIntegration(session, targetDate);
 
-  // Host Info & Creator Credibility (Selfany Style)
+  // Host Info & Creator Credibility (Rimostage)
   const hostName = session.host_name || (isHost && currentUser?.profile?.full_name) || 'Lead Instructor';
   const creatorNameEl = document.getElementById('creator-name');
   if (creatorNameEl) creatorNameEl.textContent = hostName;
