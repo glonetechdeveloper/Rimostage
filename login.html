@@ -434,7 +434,8 @@
     updateRoleBoxes();
 
     let isInviteOnly = false;
-    const apiBase = (window.location.port === '3030') ? '' : 'http://localhost:3030';
+    const isLocalAltPort = window.location.protocol === 'file:' || (['localhost', '127.0.0.1'].includes(window.location.hostname) && window.location.port && window.location.port !== '3030');
+    const apiBase = isLocalAltPort ? 'http://localhost:3030' : '';
     fetch(`${apiBase}/api/system/settings`)
       .then(res => {
         const ct = res.headers.get('content-type') || '';

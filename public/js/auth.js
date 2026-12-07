@@ -193,23 +193,6 @@ export async function signIn({ email, password }) {
   });
 
   if (error) {
-    const isAlreadyRegistered = error.message && /already|exists|registered/i.test(error.message);
-    if (isAlreadyRegistered && role === 'host') {
-      const loginRes = await sb.auth.signInWithPassword({ email, password });
-      if (loginRes.error || !loginRes.data?.user) {
-        throw new Error('An account with this email already exists. Enter your existing password to upgrade to Instructor.');
-      }
-      const user = loginRes.data.user;
-      const updatedName = full_name || user.user_metadata?.full_name || email.split('@')[0];
-      await sb.auth.updateUser({ data: { full_name: updatedName, role: 'host' } });
-      await sb.from('profiles').upsert({
-        id: user.id,
-        email: user.email,
-        full_name: updatedName,
-        role: 'host'
-      });
-      return loginRes.data;
-    }
     throw error;
   }
   return data;
@@ -293,23 +276,6 @@ export async function signInWithGoogle() {
     }
   });
   if (error) {
-    const isAlreadyRegistered = error.message && /already|exists|registered/i.test(error.message);
-    if (isAlreadyRegistered && role === 'host') {
-      const loginRes = await sb.auth.signInWithPassword({ email, password });
-      if (loginRes.error || !loginRes.data?.user) {
-        throw new Error('An account with this email already exists. Enter your existing password to upgrade to Instructor.');
-      }
-      const user = loginRes.data.user;
-      const updatedName = full_name || user.user_metadata?.full_name || email.split('@')[0];
-      await sb.auth.updateUser({ data: { full_name: updatedName, role: 'host' } });
-      await sb.from('profiles').upsert({
-        id: user.id,
-        email: user.email,
-        full_name: updatedName,
-        role: 'host'
-      });
-      return loginRes.data;
-    }
     throw error;
   }
   return data;

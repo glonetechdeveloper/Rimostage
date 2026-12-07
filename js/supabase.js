@@ -14,8 +14,12 @@ let cachedConfig = null;
  */
 export function getApiBaseUrl() {
   if (typeof window === 'undefined') return '';
-  if (window.location.port === '3030') return '';
-  return 'http://localhost:3030';
+  const { protocol, hostname, port } = window.location;
+  // Route to Express backend on port 3030 when opened from file:// or a separate local dev server (3000, 5500, 5501, 5173, 8080)
+  if (protocol === 'file:' || (['localhost', '127.0.0.1'].includes(hostname) && port && port !== '3030')) {
+    return 'http://localhost:3030';
+  }
+  return '';
 }
 
 /**
@@ -27,7 +31,7 @@ export async function parseJsonResponse(res) {
   if (!contentType.includes('application/json')) {
     const text = await res.text().catch(() => '');
     if (text.includes('<!DOCTYPE') || text.includes('<html')) {
-      throw new Error(`Cannot reach Rimostage API (${res.status}). Please ensure backend is running at http://localhost:3030.`);
+      throw new Error(`Cannot reach Rimostage API (${res.status}). Please ensure the Node server is running.`);
     }
     throw new Error(text || `Server responded with status ${res.status}`);
   }
@@ -42,9 +46,16 @@ export async function apiFetch(endpoint, options = {}) {
   const fullUrl = endpoint.startsWith('http')
     ? endpoint
     : `${apiBase}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
-  const res = await fetch(fullUrl, options);
-  const data = await parseJsonResponse(res);
-  return { res, data };
+  try {
+    const res = await fetch(fullUrl, options);
+    const data = await parseJsonResponse(res);
+    return { res, data };
+  } catch (err) {
+    if (err?.name === 'TypeError' || String(err?.message || '').includes('Failed to fetch')) {
+      throw new Error('Server connection unavailable. Please ensure the Rimostage server (node server.js) is running.');
+    }
+    throw err;
+  }
 }
 
 export async function getConfig() {

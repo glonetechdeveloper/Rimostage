@@ -14,9 +14,9 @@ let cachedConfig = null;
  */
 export function getApiBaseUrl() {
   if (typeof window === 'undefined') return '';
-  const { protocol, port } = window.location;
-  // Only route to localhost:3030 when opened from file:// or a separate frontend dev server (Live Server / Vite)
-  if (protocol === 'file:' || port === '5500' || port === '5501' || port === '5173') {
+  const { protocol, hostname, port } = window.location;
+  // Route to Express backend on port 3030 when opened from file:// or a separate local dev server (3000, 5500, 5501, 5173, 8080)
+  if (protocol === 'file:' || (['localhost', '127.0.0.1'].includes(hostname) && port && port !== '3030')) {
     return 'http://localhost:3030';
   }
   return '';
