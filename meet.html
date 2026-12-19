@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Scheduled Live Meet — Rimostage</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261206">
+  <link rel="stylesheet" href="css/styles.css?v=20261219j">
   <link rel="icon" type="image/png" href="/r.png">
   <style>
     html, body {
@@ -54,16 +54,19 @@
       <a href="index.html" class="brand" title="Rimostage">
         <img src="logo.png" alt="Rimostage">
       </a>
-      <div style="display: flex; align-items: center; gap: 0.75rem;">
-        <a id="btn-back-dashboard" href="host-dashboard.html" class="btn btn-secondary btn-sm">
-          &larr; Back to Dashboard
+      <div style="display: flex; align-items: center; gap: 0.65rem;">
+        <a id="btn-back-dashboard" href="marketplace.html" class="btn btn-secondary btn-sm">
+          &larr; Marketplace
         </a>
+        <div id="nav-user" style="display:flex;align-items:center;gap:0.65rem;"></div>
       </div>
     </header>
   </div>
 
+  <div id="editorial-preview-root" style="display: none;"></div>
+
   <!-- Rimostage 2-Column Creator & Meet Stage Layout -->
-  <div class="rimo-layout-wrapper" style="padding-top: 5rem;">
+  <div id="live-meet-wrapper" class="rimo-layout-wrapper" style="padding-top: 5rem;">
     <!-- Left Column: Creator Profile & Credibility -->
     <aside class="rimo-creator-sidebar">
       <div class="rimo-avatar-wrapper">
@@ -293,6 +296,22 @@
     </div>
   </div>
 
-  <script type="module" src="js/meet.js"></script>
+  <script type="module">
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219j';
+    import { initThemeAndMenus, hydratePublicNavbar } from './js/theme.js?v=20261219j';
+
+    initThemeAndMenus();
+    if (PREVIEW_MODE) {
+      const liveWrap = document.getElementById('live-meet-wrapper');
+      const previewRoot = document.getElementById('editorial-preview-root');
+      if (liveWrap) liveWrap.style.display = 'none';
+      if (previewRoot) previewRoot.style.display = 'block';
+      hydratePublicNavbar(document.getElementById('nav-user'), { previewMode: true });
+      const { renderEditorialPreview } = await import('./js/detail-preview.js?v=20261219j');
+      renderEditorialPreview(previewRoot, 'meet');
+    } else {
+      await import('./js/meet.js');
+    }
+  </script>
 </body>
 </html>
