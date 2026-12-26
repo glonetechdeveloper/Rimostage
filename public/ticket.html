@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Your Ticket — Rimostage</title>
-  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=20261219j">
   <link rel="icon" type="image/png" href="/r.png">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
@@ -60,6 +60,34 @@
     </div>
   </main>
 
-  <script type="module" src="/js/ticket.js"></script>
+  <script type="module">
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219j';
+    import { initThemeAndMenus } from './js/theme.js?v=20261219j';
+
+    initThemeAndMenus();
+    if (PREVIEW_MODE) {
+      const loading = document.getElementById('ticket-loading');
+      const card = document.getElementById('ticket-card');
+      if (loading) loading.style.display = 'none';
+      if (card) card.style.display = 'block';
+      document.getElementById('ticket-tier-badge').textContent = 'VIP PASS';
+      document.getElementById('ticket-event-title').textContent = 'Lagos Tech Founders Meetup & Live Pitch';
+      document.getElementById('ticket-event-date').textContent = 'Saturday, Jan 10, 2027 • 4:00 PM WAT';
+      const venue = document.getElementById('ticket-event-venue');
+      if (venue) {
+        venue.style.display = 'block';
+        venue.textContent = 'Civic Innovation Hub, Victoria Island, Lagos';
+      }
+      document.getElementById('ticket-code-label').textContent = 'RIMO-TKT-8841-HMAC';
+      document.getElementById('ticket-holder-label').textContent = 'Holder: Adaeze Okafor (adaeze@rimostage.com)';
+      const qrBox = document.getElementById('ticket-qr-box');
+      if (qrBox && window.QRCode) {
+        new window.QRCode(qrBox, { text: 'rimostage:ticket:RIMO-TKT-8841:verified', width: 170, height: 170 });
+      }
+      document.getElementById('btn-print-ticket')?.addEventListener('click', () => window.print());
+    } else {
+      await import('/js/ticket.js');
+    }
+  </script>
 </body>
 </html>

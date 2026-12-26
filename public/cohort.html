@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cohort & Inner Circle — Rimostage</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=20261219j">
   <link rel="icon" type="image/png" href="/r.png">
   <link rel="manifest" href="manifest.json">
 </head>
@@ -15,22 +15,22 @@
       <a href="index.html" class="brand" title="Rimostage">
         <img src="logo.png" alt="Rimostage">
       </a>
-      <nav class="nav-links">
-        <a href="student-dashboard.html#cohorts" class="btn btn-secondary btn-sm">&larr; Back to Dashboard</a>
-        <div id="nav-user">
-          <!-- Rendered by auth.js -->
-        </div>
+      <nav class="nav-links" style="display:flex;align-items:center;gap:0.65rem;">
+        <a href="marketplace.html" class="btn btn-secondary btn-sm">&larr; Marketplace</a>
+        <div id="nav-user" style="display:flex;align-items:center;gap:0.65rem;"></div>
       </nav>
     </header>
   </div>
 
+  <div id="editorial-preview-root" style="display: none;"></div>
+
   <!-- Alert Banner -->
-  <div class="container" style="padding-top: 5.5rem; max-width: 1160px; margin: 0 auto;">
+  <div id="live-cohort-alert-wrap" class="container" style="padding-top: 5.5rem; max-width: 1160px; margin: 0 auto;">
     <div id="cohort-alert" class="alert alert-error" style="display: none; margin-bottom: 1rem;"></div>
   </div>
 
   <!-- Rimostage 2-Column Creator & Program Layout -->
-  <div class="rimo-layout-wrapper">
+  <div id="live-cohort-wrapper" class="rimo-layout-wrapper">
     <!-- Left Column: Creator Profile & Credibility -->
     <aside class="rimo-creator-sidebar">
       <div class="rimo-avatar-wrapper">
@@ -499,8 +499,24 @@
   <script src="js/cookie-consent.js"></script>
   <script type="module" src="js/feedback.js"></script>
   <script type="module">
-    import { initCohortPage } from './js/cohort.js';
-    initCohortPage();
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219j';
+    import { initThemeAndMenus, hydratePublicNavbar } from './js/theme.js?v=20261219j';
+
+    initThemeAndMenus();
+    if (PREVIEW_MODE) {
+      const liveAlert = document.getElementById('live-cohort-alert-wrap');
+      const liveWrap = document.getElementById('live-cohort-wrapper');
+      const previewRoot = document.getElementById('editorial-preview-root');
+      if (liveAlert) liveAlert.style.display = 'none';
+      if (liveWrap) liveWrap.style.display = 'none';
+      if (previewRoot) previewRoot.style.display = 'block';
+      hydratePublicNavbar(document.getElementById('nav-user'), { previewMode: true });
+      const { renderEditorialPreview } = await import('./js/detail-preview.js?v=20261219j');
+      renderEditorialPreview(previewRoot, 'cohort');
+    } else {
+      const { initCohortPage } = await import('./js/cohort.js');
+      initCohortPage();
+    }
 
     window.openScheduleCohortModal = () => {
       document.querySelectorAll('.modal, .modal-overlay').forEach(m => m.classList.remove('active'));

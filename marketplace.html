@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Marketplace — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css?v=20261219j">
+  <link rel="icon" type="image/png" href="/r.png">
+  <style>
+    body {
+      background: var(--rs-bg);
+      color: var(--rs-text);
+    }
+
+    .mp-header {
+      padding: 6.5rem 1.5rem 1.75rem 1.5rem;
+      background: var(--rs-surface);
+      border-bottom: 1px solid var(--rs-border);
+    }
+    .mp-container {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    .mp-top-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .mp-title {
+      font-size: clamp(1.75rem, 2.8vw, 2.25rem);
+      font-weight: 800;
+      color: var(--rs-text);
+      letter-spacing: -0.03em;
+      margin: 0 0 0.3rem 0;
+    }
+
+    .mp-subtitle {
+      font-size: 0.95rem;
+      color: var(--rs-text-muted);
+      margin: 0;
+    }
+
+    .mp-search-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      width: 100%;
+      max-width: 440px;
+    }
+
+    .mp-search-input {
+      flex: 1;
+      height: 44px;
+      padding: 0 1rem;
+      border: 1px solid var(--rs-border);
+      border-radius: 10px;
+      font-size: 0.92rem;
+      background: var(--rs-surface-alt);
+      color: var(--rs-text);
+      transition: all 0.15s ease;
+    }
+    .mp-search-input:focus {
+      outline: none;
+      background: var(--rs-surface);
+      border-color: var(--rs-accent);
+      box-shadow: 0 0 0 3px var(--rs-accent-soft);
+    }
+
+    .mp-search-btn {
+      height: 44px;
+      padding: 0 1.25rem;
+      border: none;
+      border-radius: 10px;
+      background: var(--rs-accent);
+      color: #ffffff;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.15s ease;
+    }
+    .mp-search-btn:hover { opacity: 0.92; }
+
+    .mp-filters {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-top: 1.25rem;
+    }
+
+    .mp-filter-btn {
+      height: 36px;
+      padding: 0 1rem;
+      border-radius: 999px;
+      border: 1px solid var(--rs-border);
+      background: var(--rs-surface);
+      color: var(--rs-text-muted);
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mp-filter-btn:hover {
+      background: var(--rs-surface-alt);
+      color: var(--rs-text);
+    }
+    .mp-filter-btn.active {
+      background: var(--rs-accent);
+      border-color: var(--rs-accent);
+      color: #ffffff;
+    }
+
+    /* Clean 4-Column Product Grid */
+    .mp-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1.35rem;
+      margin: 2rem auto 4rem auto;
+      padding: 0 1.5rem;
+      max-width: 1280px;
+    }
+    @media (max-width: 1100px) {
+      .mp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .mp-grid { grid-template-columns: 1fr; }
+    }
+
+    .mp-card {
+      background: var(--rs-surface);
+      border: 1px solid var(--rs-border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      text-decoration: none;
+      color: inherit;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .mp-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--rs-border-strong);
+      box-shadow: 0 12px 26px -14px rgba(15, 23, 42, 0.25);
+    }
+
+    .mp-thumb {
+      aspect-ratio: 16 / 10;
+      width: 100%;
+      background-color: var(--rs-surface-alt);
+      background-size: cover;
+      background-position: center;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mp-thumb-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .mp-body {
+      padding: 0.9rem 1rem 1rem 1rem;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 0.48rem;
+    }
+
+    .mp-creator-row {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.78rem;
+      color: var(--rs-text-muted);
+      font-weight: 600;
+    }
+
+    .mp-avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      color: #ffffff;
+      font-size: 0.62rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .mp-card-title {
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: var(--rs-text);
+      margin: 0;
+      line-height: 1.32;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .mp-badge {
+      align-self: flex-start;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 0.18rem 0.58rem;
+      border-radius: 999px;
+    }
+    .mp-badge-blue { background: rgba(37, 99, 235, 0.14); color: #3b82f6; }
+    .mp-badge-amber { background: rgba(217, 119, 6, 0.15); color: #d97706; }
+    .mp-badge-teal { background: rgba(13, 148, 136, 0.15); color: #0d9488; }
+    .mp-badge-green { background: rgba(5, 150, 105, 0.15); color: #059669; }
+
+    .mp-rating-row {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.78rem;
+      color: var(--rs-text-muted);
+      font-weight: 700;
+    }
+    .mp-star { color: #f59e0b; font-size: 0.88rem; line-height: 1; }
+
+    .mp-price-row {
+      margin-top: auto;
+      padding-top: 0.35rem;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      font-size: 0.86rem;
+    }
+    .mp-price-label { color: var(--rs-text-muted); font-weight: 600; font-size: 0.8rem; }
+    .mp-price-now { font-weight: 900; color: var(--rs-text); }
+    .mp-price-old { color: var(--rs-text-muted); opacity: 0.75; text-decoration: line-through; font-size: 0.78rem; font-weight: 600; }
+    .mp-discount-pill {
+      font-size: 0.68rem;
+      font-weight: 800;
+      background: rgba(22, 163, 74, 0.16);
+      color: #16a34a;
+      padding: 0.12rem 0.42rem;
+      border-radius: 6px;
+    }
+
+    .mp-empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 3rem 1.5rem;
+      background: var(--rs-surface-alt);
+      border: 1px dashed var(--rs-border-strong);
+      border-radius: 14px;
+      color: var(--rs-text-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="navbar-floating-wrapper">
+    <header class="navbar">
+      <a href="index.html" class="brand" title="Rimostage"><img src="logo.png" alt="Rimostage"></a>
+      <nav class="nav-menu-desktop">
+        <a href="index.html" class="nav-link-item">Home</a>
+        <a href="marketplace.html" class="nav-link-item" style="color: var(--rs-accent); font-weight: 800;">Marketplace</a>
+        <a href="host-dashboard.html" class="nav-link-item">Host Studio</a>
+        <a href="student-dashboard.html" class="nav-link-item">Student Space</a>
+      </nav>
+      <div class="nav-actions" id="mp-nav-actions" style="display:flex;align-items:center;gap:0.65rem;">
+        <button type="button" class="topbar-icon-btn js-theme-toggle" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"></button>
+        <a href="login.html" class="btn btn-secondary btn-sm">Sign In</a>
+        <a href="login.html?tab=signup" class="btn btn-primary btn-sm">Get Started</a>
+      </div>
+    </header>
+  </div>
+
+  <section class="mp-header">
+    <div class="mp-container">
+      <div class="mp-top-row">
+        <div>
+          <h1 class="mp-title">Explore Marketplace</h1>
+          <p class="mp-subtitle">Courses, live classes, ticketed events, and cohorts from Rimostage hosts.</p>
+        </div>
+        <div class="mp-search-wrap">
+          <input type="text" id="mp-search-input" class="mp-search-input" placeholder="Search courses, events, or hosts...">
+          <button type="button" id="mp-search-btn" class="mp-search-btn">Search</button>
+        </div>
+      </div>
+
+      <div class="mp-filters" id="mp-filter-pills">
+        <button type="button" class="mp-filter-btn active" data-filter="all">All</button>
+        <button type="button" class="mp-filter-btn" data-filter="courses">Courses</button>
+        <button type="button" class="mp-filter-btn" data-filter="meets">Live Events</button>
+        <button type="button" class="mp-filter-btn" data-filter="cohorts">Cohorts</button>
+        <button type="button" class="mp-filter-btn" data-filter="free">Free</button>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <div id="mp-grid" class="mp-grid">
+      <div class="mp-empty">Loading marketplace listings...</div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-bottom" style="max-width: 1280px; margin: 0 auto;">
+      <div>&copy; 2026 Rimotech. All rights reserved.</div>
+      <div style="display: flex; gap: 1.5rem;">
+        <a href="index.html" style="color: var(--text-muted); text-decoration: none;">Home</a>
+        <a href="login.html" style="color: var(--text-muted); text-decoration: none;">Sign In</a>
+        <a href="terms.html" style="color: var(--text-muted); text-decoration: none;">Terms</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module">
+    import { PREVIEW_MODE, SAMPLE_MARKETPLACE_ITEMS } from './js/preview-data.js?v=20261219j';
+    import { initThemeAndMenus, hydratePublicNavbar } from './js/theme.js?v=20261219j';
+    import { getApiBaseUrl, supabase } from './js/supabase.js';
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    initThemeAndMenus();
+    hydratePublicNavbar(document.getElementById('mp-nav-actions'), { previewMode: PREVIEW_MODE, supabase });
+
+    const grid = document.getElementById('mp-grid');
+    const searchInput = document.getElementById('mp-search-input');
+    let currentFilter = 'all';
+
+    function fmtNgn(kobo) {
+      return `₦${Math.round((parseInt(kobo, 10) || 0) / 100).toLocaleString('en-NG')}`;
+    }
+
+    function buildLink(item) {
+      const t = (item.type || item.item_type || '').toLowerCase();
+      if (t === 'course') return `course.html?id=${encodeURIComponent(item.id)}`;
+      if (t === 'cohort') return `cohort.html?id=${encodeURIComponent(item.id)}`;
+      if (item.slug) return `/e/${encodeURIComponent(item.slug)}`;
+      return `meet.html?id=${encodeURIComponent(item.id)}`;
+    }
+
+    function renderItems(items) {
+      if (items.length === 0) {
+        grid.innerHTML = `<div class="mp-empty"><h3 style="margin:0 0 0.4rem 0;color:var(--rs-text);">No matching listings</h3><p style="margin:0;">Try a different keyword or filter.</p></div>`;
+        return;
+      }
+
+      grid.innerHTML = items.map(item => {
+        const priceKobo = parseInt(item.price_kobo ?? 0, 10) || 0;
+        const origKobo = parseInt(item.original_price_kobo ?? 0, 10) || 0;
+        const badgeLabel = item.badgeLabel || (item.type === 'meet' ? 'Live Event' : (item.type || 'Course'));
+        const badgeClass = item.badgeClass || (item.type === 'cohort' ? 'mp-badge-teal' : item.type === 'meet' ? 'mp-badge-amber' : 'mp-badge-blue');
+        const rating = item.rating || 4.8;
+        const reviews = item.reviewCount || 0;
+
+        const thumbHtml = item.image
+          ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}" class="mp-thumb-img">`
+          : `<div style="width:100%;height:100%;background:${item.accent || '#f1f5f9'};display:flex;align-items:center;justify-content:center;padding:1rem;text-align:center;color:#ffffff;font-weight:900;font-size:1.25rem;letter-spacing:-0.02em;">${escapeHtml(item.coverTitle || item.title)}</div>`;
+
+        return `
+          <a class="mp-card" href="${buildLink(item)}">
+            <div class="mp-thumb">${thumbHtml}</div>
+            <div class="mp-body">
+              <div class="mp-creator-row">
+                <span class="mp-avatar" style="background: ${item.avatarColor || '#0f2b5c'};">${escapeHtml(item.initials || 'R')}</span>
+                <span>by ${escapeHtml(item.instructor || 'Rimostage Host')}</span>
+              </div>
+              <h3 class="mp-card-title">${escapeHtml(item.title)}</h3>
+              <span class="mp-badge ${badgeClass}">${escapeHtml(badgeLabel)}</span>
+              ${reviews > 0 ? `<div class="mp-rating-row"><span class="mp-star">&#9733;</span><span>${rating.toFixed(1)}</span><span style="color:#94a3b8;font-weight:600;">(${reviews})</span></div>` : ''}
+              <div class="mp-price-row">
+                <span class="mp-price-label">From</span>
+                <span class="mp-price-now">${priceKobo <= 0 ? '₦0' : fmtNgn(priceKobo)}</span>
+                ${origKobo > priceKobo ? `<span class="mp-price-old">${fmtNgn(origKobo)}</span>` : ''}
+                ${item.discountLabel ? `<span class="mp-discount-pill">${escapeHtml(item.discountLabel)}</span>` : ''}
+              </div>
+            </div>
+          </a>
+        `;
+      }).join('');
+    }
+
+    async function loadMarketplace() {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      if (PREVIEW_MODE) {
+        const items = SAMPLE_MARKETPLACE_ITEMS.filter(it => {
+          if (currentFilter === 'courses' && it.type !== 'course') return false;
+          if (currentFilter === 'meets' && it.type !== 'meet') return false;
+          if (currentFilter === 'cohorts' && it.type !== 'cohort') return false;
+          if (currentFilter === 'free' && (it.price_kobo || 0) > 0) return false;
+          if (q && !`${it.title} ${it.description} ${it.instructor}`.toLowerCase().includes(q)) return false;
+          return true;
+        });
+        renderItems(items);
+        return;
+      }
+
+      const apiBase = getApiBaseUrl();
+      const apiFilter = currentFilter === 'free' ? 'all' : currentFilter;
+      const res = await fetch(`${apiBase}/api/meets/search?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(apiFilter)}`);
+      const data = await res.json();
+      let items = Array.isArray(data.results) ? data.results : [];
+      if (currentFilter === 'free') items = items.filter(it => (parseInt(it.price_kobo ?? 0, 10) || 0) <= 0);
+      renderItems(items);
+    }
+
+    document.querySelectorAll('#mp-filter-pills .mp-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#mp-filter-pills .mp-filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentFilter = btn.dataset.filter;
+        loadMarketplace();
+      });
+    });
+
+    document.getElementById('mp-search-btn')?.addEventListener('click', loadMarketplace);
+    searchInput?.addEventListener('input', loadMarketplace);
+    loadMarketplace();
+  </script>
+</body>
+</html>

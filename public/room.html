@@ -1144,8 +1144,15 @@
   </div>
 
   <script type="module">
-    import { initRoom } from './js/room.js';
-    initRoom();
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219k';
+
+    if (PREVIEW_MODE) {
+      const { initRoomPreview } = await import('./js/room-preview.js?v=20261219k');
+      initRoomPreview();
+    } else {
+      const { initRoom } = await import('./js/room.js');
+      initRoom();
+    }
   </script>
 </body>
 </html>

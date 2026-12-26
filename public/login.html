@@ -3,445 +3,600 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign In / Sign Up — Rimostage</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <title>Sign In — Rimostage</title>
+  <link rel="stylesheet" href="css/styles.css?v=20261219h">
   <link rel="icon" type="image/png" href="/r.png">
   <style>
-    .auth-card {
-      max-width: 440px;
-      margin: 3rem auto;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-lg);
-      padding: 2rem;
-      box-shadow: var(--shadow-lg);
+    * { box-sizing: border-box; }
+
+    html, body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      background: #ffffff;
+      color: #0f172a;
+      overflow-x: hidden;
     }
-    .auth-tabs {
+
+    .auth-split {
+      display: grid;
+      grid-template-columns: minmax(420px, 48%) 1fr;
+      min-height: 100vh;
+      width: 100%;
+    }
+
+    /* LEFT PANE — Clean White Auth & Onboarding */
+    .auth-left {
+      background: #ffffff;
       display: flex;
-      margin-bottom: 1.5rem;
-      background: var(--bg-input);
-      border-radius: var(--radius-md);
-      padding: 0.25rem;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 2rem 3rem 1.75rem 3rem;
+      min-height: 100vh;
     }
-    .auth-tab {
-      flex: 1;
-      padding: 0.5rem;
-      text-align: center;
-      font-weight: 600;
-      font-size: 0.9rem;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      border: none;
+
+    .auth-left-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .auth-left-top img {
+      height: 34px;
+      display: block;
+    }
+
+    .auth-left-body {
+      width: 100%;
+      max-width: 410px;
+      margin: 2rem auto;
+    }
+
+    .auth-heading {
+      font-size: 1.9rem;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.025em;
+      margin: 0 0 0.45rem 0;
+      line-height: 1.18;
+    }
+
+    .auth-subheading {
+      font-size: 0.92rem;
+      color: #64748b;
+      margin: 0 0 1.5rem 0;
+      line-height: 1.5;
+    }
+
+    .auth-subheading button {
       background: none;
-      color: var(--text-secondary);
+      border: none;
+      padding: 0;
+      color: #2563eb;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: inherit;
+      font-family: inherit;
+    }
+
+    .btn-google-sso {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.65rem;
+      background: #ffffff;
+      border: 1px solid #d7dee8;
+      border-radius: 10px;
+      padding: 0.72rem 1rem;
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #1e293b;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-google-sso:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    .auth-divider {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin: 1.25rem 0;
+      font-size: 0.78rem;
+      color: #94a3b8;
+      font-weight: 600;
+    }
+
+    .auth-divider::before,
+    .auth-divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: #e2e8f0;
+    }
+
+    .auth-primary-btn {
+      width: 100%;
+      background: #1d4ed8;
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      padding: 0.78rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .auth-primary-btn:hover:not(:disabled) {
+      background: #1e40af;
+    }
+
+    .auth-primary-btn:disabled {
+      background: #93c5fd;
+      cursor: not-allowed;
+    }
+
+    .auth-secondary-btn {
+      background: transparent;
+      border: 1px solid #cbd5e1;
+      color: #475569;
+      border-radius: 10px;
+      padding: 0.68rem 1.25rem;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .auth-left-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-size: 0.8rem;
+      color: #64748b;
+      flex-wrap: wrap;
+      padding-top: 1rem;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    .auth-left-footer a {
+      color: #64748b;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .auth-left-footer a:hover {
+      color: #0f172a;
+    }
+
+    /* Onboarding Stepper Pills */
+    .onboard-step-indicator {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #2563eb;
+      margin-bottom: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .onboard-progress-track {
+      flex: 1;
+      max-width: 120px;
+      height: 5px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .onboard-progress-fill {
+      height: 100%;
+      width: 25%;
+      background: #1d4ed8;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .onboard-pill-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin: 1rem 0 1.35rem 0;
+    }
+
+    .onboard-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.58rem 0.95rem;
+      border-radius: 999px;
+      background: #f1f5f9;
+      border: 1.5px solid transparent;
+      color: #1e293b;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
       transition: all 0.15s ease;
+      user-select: none;
     }
-    .auth-tab.active {
-      background: var(--blue-primary);
-      color: #fff;
-      box-shadow: 0 2px 8px rgba(15, 43, 92, 0.2);
+
+    .onboard-pill-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid #64748b;
+      flex-shrink: 0;
     }
-    .role-options {
+
+    .onboard-pill.selected {
+      background: #eff6ff;
+      border-color: #1d4ed8;
+      color: #1e3a8a;
+      font-weight: 700;
+    }
+
+    .onboard-pill.selected .onboard-pill-dot {
+      border-color: #1d4ed8;
+      background: #1d4ed8;
+      box-shadow: inset 0 0 0 3px #eff6ff;
+    }
+
+    .onboard-step-pane { display: none; }
+    .onboard-step-pane.active { display: block; animation: stepIn 0.2s ease; }
+
+    @keyframes stepIn {
+      from { opacity: 0; transform: translateX(8px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .pwd-checklist {
+      margin-top: 0.45rem;
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 0.75rem;
-      margin-bottom: 1.25rem;
+      gap: 0.2rem 0.65rem;
+      font-size: 0.74rem;
+      color: #64748b;
     }
-    .role-box {
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-md);
-      padding: 0.75rem;
-      text-align: center;
-      cursor: pointer;
-      background: var(--bg-input);
-      transition: all 0.15s ease;
+
+    .pwd-check-item.pass { color: #059669; font-weight: 700; }
+
+    /* RIGHT: Centered Oversized Tilted Rimotech Wordmark with Refined Motion Effects */
+    .auth-right {
+      background:
+        radial-gradient(circle at 50% 48%, rgba(37, 99, 235, 0.28) 0%, rgba(15, 43, 92, 0.16) 36%, transparent 66%),
+        #071124;
+      color: #ffffff;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+      overflow: hidden;
     }
-    .role-box.selected {
-      border-color: var(--accent-secondary);
-      background: rgba(6, 182, 212, 0.1);
+
+    .auth-right::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0.08;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.65) 0.5px, transparent 0.5px);
+      background-size: 3px 3px;
+      pointer-events: none;
     }
-    .role-box input[type="radio"] {
-      display: none;
+
+    .rimotech-ambient-glow {
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(37, 99, 235, 0.32) 0%, transparent 70%);
+      filter: blur(40px);
+      animation: rsGlowPulse 6s ease-in-out infinite;
+      pointer-events: none;
     }
-    .role-box .role-title {
-      font-weight: 700;
-      font-size: 0.95rem;
-      color: var(--text-primary);
+
+    @keyframes rsGlowPulse {
+      0%, 100% { transform: scale(1); opacity: 0.7; }
+      50% { transform: scale(1.16); opacity: 1; }
     }
-    .role-box .role-desc {
-      font-size: 0.75rem;
-      color: var(--text-muted);
-      margin-top: 0.2rem;
+
+    .rimotech-wordmark-wrap {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      line-height: 1;
+      padding: 1rem;
+    }
+
+    .rimotech-wordmark {
+      font-size: clamp(4.2rem, 8.2vw, 7.6rem);
+      font-weight: 900;
+      letter-spacing: -0.055em;
+      display: inline-flex;
+      align-items: baseline;
+      white-space: nowrap;
+      animation: rsWordmarkFloat 5.5s ease-in-out infinite;
+    }
+
+    @keyframes rsWordmarkFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+
+    .rimotech-r {
+      display: inline-block;
+      transform: rotate(-7deg) translateY(-3px);
+      margin-right: 0.015em;
+      background-image: repeating-linear-gradient(
+        0deg,
+        #3b82f6 0px,
+        #3b82f6 5px,
+        #1d4ed8 5px,
+        #1d4ed8 7px
+      );
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 12px 32px rgba(37, 99, 235, 0.55));
+      animation: rsRTilt 5.5s ease-in-out infinite;
+    }
+
+    @keyframes rsRTilt {
+      0%, 100% { transform: rotate(-7deg) translateY(-3px); }
+      50% { transform: rotate(-4deg) translateY(-5px); }
+    }
+
+    .rimotech-rest {
+      color: #dbeafe;
+      letter-spacing: -0.045em;
+      opacity: 0.92;
+      text-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .rimotech-ambient-glow,
+      .rimotech-wordmark,
+      .rimotech-r {
+        animation: none !important;
+      }
+    }
+
+    @media (max-width: 960px) {
+      .auth-split {
+        grid-template-columns: 1fr;
+      }
+      .auth-right {
+        display: none;
+      }
+      .auth-left {
+        padding: 1.5rem 1.25rem;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="navbar-floating-wrapper">
-    <header class="navbar" style="max-width: 600px;">
-      <a href="index.html" class="brand" title="Rimostage">
-        <img src="logo.png" alt="Rimostage">
-      </a>
-      <div style="font-size: 0.85rem; color: var(--text-secondary);">
-        <a href="index.html" style="color: var(--blue-primary); font-weight: 600;">&larr; Back to Home</a>
-      </div>
-    </header>
-  </div>
-
-  <div class="auth-geometric-wrapper">
-    <div class="auth-geometric-backdrop"></div>
-    <div class="auth-card" style="position: relative; z-index: 2; width: 100%; margin: 0 auto; box-shadow: 0 16px 40px -12px rgba(15, 43, 92, 0.12), 0 0 0 1px rgba(226, 232, 240, 0.85); border-radius: 20px;">
-      <div class="auth-tabs">
-        <button id="tab-login-btn" class="auth-tab active" type="button">Sign In</button>
-        <button id="tab-signup-btn" class="auth-tab" type="button">Create Account</button>
+  <div class="auth-split">
+    <!-- LEFT: Clean White Sign In & 4-Step Onboarding -->
+    <section class="auth-left">
+      <div class="auth-left-top">
+        <a href="index.html" title="Rimostage Home">
+          <img src="logo.png" alt="Rimostage">
+        </a>
+        <div style="display: flex; align-items: center; gap: 0.65rem;">
+          <a href="marketplace.html" style="font-size: 0.84rem; font-weight: 700; color: var(--rs-accent, #2563eb); text-decoration: none;">Browse Marketplace</a>
+          <button type="button" class="topbar-icon-btn js-theme-toggle" title="Toggle Light/Dark Mode" aria-label="Toggle Light/Dark Mode"></button>
+        </div>
       </div>
 
-      <!-- Google Sign In / Sign Up Option -->
-      <button type="button" id="btn-google-auth" class="btn-google-sso" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.75rem; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 999px; padding: 0.65rem 1rem; font-family: inherit; font-size: 0.92rem; font-weight: 700; color: #1e293b; cursor: pointer; transition: all 0.2s ease; margin-bottom: 1.25rem; box-shadow: 0 2px 6px rgba(0,0,0,0.04);">
-        <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.3 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.7-.4-1.5-.4-2.7s.1-2 .4-2.7L1.6 6.4C.6 8.3 0 10.1 0 12s.6 3.7 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.3-6.7-5.3L1.6 16c1.9 3.8 5.8 7 10.4 7z"/></svg>
-        <span id="google-btn-text">Continue with Google</span>
-      </button>
+      <div class="auth-left-body">
+        <div id="auth-alert" class="alert alert-error" style="display: none; margin-bottom: 1rem;"></div>
 
-      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem;">
-        <div style="flex: 1; height: 1px; background: #e2e8f0;"></div>
-        <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 700;">or continue with email</span>
-        <div style="flex: 1; height: 1px; background: #e2e8f0;"></div>
+        <!-- === LOGIN VIEW === -->
+        <div id="view-login">
+          <h1 class="auth-heading">Sign in to Rimostage</h1>
+          <p class="auth-subheading">Access your live classes, QR tickets, cohorts, or teaching studio.</p>
+
+          <button type="button" class="btn-google-sso js-google-auth">
+            <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.3 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.7-.4-1.5-.4-2.7s.1-2 .4-2.7L1.6 6.4C.6 8.3 0 10.1 0 12s.6 3.7 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.3-6.7-5.3L1.6 16c1.9 3.8 5.8 7 10.4 7z"/></svg>
+            <span>Continue with Google</span>
+          </button>
+
+          <div class="auth-divider">or sign in with email</div>
+
+          <form id="login-form" onsubmit="return false;">
+            <div class="form-group">
+              <label class="form-label" for="login-email">Email address</label>
+              <input type="email" id="login-email" class="form-control" required placeholder="you@gmail.com">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="login-password">Password</label>
+              <input type="password" id="login-password" class="form-control" required placeholder="••••••••">
+              <div style="display: flex; justify-content: flex-end; margin-top: 0.35rem;">
+                <button type="button" id="btn-show-forgot" style="background: none; border: none; font-size: 0.8rem; color: #2563eb; cursor: pointer; font-weight: 700;">Forgot password?</button>
+              </div>
+            </div>
+            <button type="button" id="login-submit-btn" class="auth-primary-btn">Continue</button>
+          </form>
+
+          <p class="auth-subheading" style="text-align: center; margin: 1.25rem 0 0 0;">
+            New to Rimostage? <button type="button" id="link-switch-to-signup">Create your free account</button>
+          </p>
+        </div>
+
+        <!-- === PASSWORD RESET VIEW === -->
+        <div id="view-reset" style="display: none;">
+          <h1 class="auth-heading">Reset password</h1>
+          <p class="auth-subheading">Enter your registered email and pick a new strong password.</p>
+          <form id="reset-form" onsubmit="return false;">
+            <div class="form-group">
+              <label class="form-label" for="reset-email">Email address</label>
+              <input type="email" id="reset-email" class="form-control" required placeholder="you@gmail.com">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reset-password">New password</label>
+              <input type="password" id="reset-password" class="form-control" required minlength="8" placeholder="At least 8 characters">
+            </div>
+            <div style="display: flex; gap: 0.65rem; margin-top: 1rem;">
+              <button type="button" id="btn-back-to-login" class="auth-secondary-btn">&larr; Back</button>
+              <button type="button" id="reset-submit-btn" class="auth-primary-btn">Update &amp; Sign In</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- === 4-STEP ONBOARDING SIGNUP WIZARD === -->
+        <div id="view-signup" style="display: none;">
+          <div class="onboard-step-indicator">
+            <span id="step-label">1/4. Compatibility</span>
+            <div class="onboard-progress-track">
+              <div class="onboard-progress-fill" id="onboard-progress-fill"></div>
+            </div>
+          </div>
+
+          <div class="onboard-step-pane active" data-step="1">
+            <h1 class="auth-heading" style="font-size: 1.55rem;">Which best describes you?</h1>
+            <p class="auth-subheading" style="margin-bottom: 0.5rem;">Choose your main workspace so we tailor Rimostage for you.</p>
+            <div class="onboard-pill-group" id="pill-group-role">
+              <label class="onboard-pill" data-persona="student" data-role="student">
+                <span class="onboard-pill-dot"></span><span>Student / Learner</span>
+              </label>
+              <label class="onboard-pill" data-persona="creator" data-role="host">
+                <span class="onboard-pill-dot"></span><span>Creator / Educator</span>
+              </label>
+              <label class="onboard-pill" data-persona="coach" data-role="host">
+                <span class="onboard-pill-dot"></span><span>Coach / Mentor</span>
+              </label>
+              <label class="onboard-pill" data-persona="organizer" data-role="host">
+                <span class="onboard-pill-dot"></span><span>Event Organizer</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="onboard-step-pane" data-step="2">
+            <h1 class="auth-heading" id="step2-question" style="font-size: 1.55rem;">What brings you to Rimostage?</h1>
+            <p class="auth-subheading" style="margin-bottom: 0.5rem;">Select your primary goal.</p>
+            <div class="onboard-pill-group" id="pill-group-goal"></div>
+          </div>
+
+          <div class="onboard-step-pane" data-step="3">
+            <h1 class="auth-heading" id="step3-question" style="font-size: 1.55rem;">Tell us about your setup</h1>
+            <p class="auth-subheading" id="step3-hint" style="margin-bottom: 0.5rem;">Pick the option that fits best right now.</p>
+            <div class="onboard-pill-group" id="pill-group-scale"></div>
+          </div>
+
+          <div class="onboard-step-pane" data-step="4">
+            <h1 class="auth-heading" style="font-size: 1.55rem;">Create your account</h1>
+            <p class="auth-subheading" style="margin-bottom: 1rem;">Use your @gmail or @yahoo email address.</p>
+            <form id="signup-form" onsubmit="return false;">
+              <div class="form-group">
+                <label class="form-label" for="signup-name">Full name</label>
+                <input type="text" id="signup-name" class="form-control" required placeholder="Ada Lovelace">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="signup-email">Email address</label>
+                <input type="email" id="signup-email" class="form-control" required placeholder="you@gmail.com">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="signup-password">Password</label>
+                <input type="password" id="signup-password" class="form-control" required minlength="8" placeholder="At least 8 characters">
+                <div class="pwd-checklist">
+                  <div class="pwd-check-item" id="chk-len">&#9675; 8+ chars</div>
+                  <div class="pwd-check-item" id="chk-upper">&#9675; Uppercase</div>
+                  <div class="pwd-check-item" id="chk-lower">&#9675; Lowercase</div>
+                  <div class="pwd-check-item" id="chk-num">&#9675; Number</div>
+                  <div class="pwd-check-item" id="chk-special">&#9675; Symbol</div>
+                </div>
+              </div>
+              <div class="form-group" id="invite-code-group" style="display: none;">
+                <label class="form-label" for="signup-invite-code">Beta invite code</label>
+                <input type="text" id="signup-invite-code" class="form-control" placeholder="RIMO-EARLY-BETA">
+              </div>
+            </form>
+          </div>
+
+          <div style="display: flex; gap: 0.65rem; margin-top: 1rem;">
+            <button type="button" id="btn-step-back" class="auth-secondary-btn" style="visibility: hidden;">&larr; Back</button>
+            <button type="button" id="btn-step-next" class="auth-primary-btn" disabled>Next</button>
+          </div>
+
+          <p class="auth-subheading" style="text-align: center; margin: 1.25rem 0 0 0;">
+            Already have an account? <button type="button" id="link-switch-to-login">Sign in here</button>
+          </p>
+        </div>
+
+        <p style="font-size: 0.76rem; color: #94a3b8; text-align: center; margin-top: 1.5rem;">
+          By continuing, you agree to our <a href="terms.html" style="color: #2563eb;">Terms of Service</a> and <a href="privacy.html" style="color: #2563eb;">Privacy Policy</a>.
+        </p>
       </div>
 
-      <div id="auth-alert" class="alert alert-error" style="display: none;"></div>
+      <footer class="auth-left-footer">
+        <span>&copy; 2026 Rimotech</span>
+        <a href="marketplace.html">&larr; Back to Marketplace</a>
+        <a href="index.html">Home</a>
+      </footer>
+    </section>
 
-      <!-- Sign In Form -->
-      <form id="login-form" onsubmit="return false;">
-        <div class="form-group">
-          <label class="form-label" for="login-email">Email Address</label>
-          <input type="email" id="login-email" class="form-control" required placeholder="you@gmail.com">
+    <!-- RIGHT: Centered Rimotech Wordmark Only -->
+    <aside class="auth-right">
+      <div class="rimotech-ambient-glow" aria-hidden="true"></div>
+      <div class="rimotech-wordmark-wrap" aria-label="Rimotech">
+        <div class="rimotech-wordmark">
+          <span class="rimotech-r">R</span><span class="rimotech-rest">imotech</span>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="login-password">Password</label>
-          <input type="password" id="login-password" class="form-control" required placeholder="••••••••">
-          <div style="display: flex; justify-content: flex-end; margin-top: 0.4rem;">
-            <button type="button" id="btn-show-forgot" style="background: none; border: none; font-size: 0.8rem; color: var(--blue-primary); cursor: pointer; padding: 0; font-weight: 600;">Forgot password?</button>
-          </div>
-        </div>
-        <button type="button" id="login-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
-          Sign In
-        </button>
-      </form>
-
-      <!-- Reset Password Form -->
-      <form id="reset-form" onsubmit="return false;" style="display: none;">
-        <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
-          Enter your registered email and a new password to update your credentials instantly.
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="reset-email">Email Address</label>
-          <input type="email" id="reset-email" class="form-control" required placeholder="you@gmail.com">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="reset-password">New Password</label>
-          <input type="password" id="reset-password" class="form-control" required minlength="8" placeholder="At least 8 characters">
-          <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Must contain uppercase, lowercase, number, and special character.</div>
-        </div>
-        <button type="button" id="reset-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
-          Update Password &amp; Sign In
-        </button>
-        <div style="text-align: center; margin-top: 0.75rem;">
-          <button type="button" id="btn-back-to-login" style="background: none; border: none; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">&larr; Back to Sign In</button>
-        </div>
-      </form>
-
-      <!-- Sign Up Form -->
-      <form id="signup-form" onsubmit="return false;" style="display: none;">
-        <div class="form-group">
-          <label class="form-label">I want to join as a:</label>
-          <div class="role-options">
-            <label class="role-box" id="role-box-student">
-              <input type="radio" name="signup-role" value="student" checked>
-              <div class="role-title">Student</div>
-              <div class="role-desc">Learn &amp; join classes</div>
-            </label>
-            <label class="role-box" id="role-box-host">
-              <input type="radio" name="signup-role" value="host">
-              <div class="role-title">Host / Teacher</div>
-              <div class="role-desc">Teach &amp; create stages</div>
-            </label>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="signup-name">Full Name</label>
-          <input type="text" id="signup-name" class="form-control" required placeholder="Ada Lovelace">
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="signup-email">Email Address</label>
-          <input type="email" id="signup-email" class="form-control" required placeholder="you@gmail.com or you@yahoo.com">
-          <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Only @gmail and @yahoo addresses are allowed.</div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="signup-password">Password</label>
-          <input type="password" id="signup-password" class="form-control" required minlength="8" placeholder="At least 8 characters">
-          
-          <!-- Live Password Strength Checklist -->
-          <div class="password-requirements" id="password-requirements" style="margin-top: 0.5rem; font-size: 0.78rem; display: flex; flex-direction: column; gap: 0.25rem; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.65rem 0.85rem;">
-            <div class="pwd-req-item" id="req-len" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
-              <span class="pwd-req-icon" id="icon-len">&bull;</span>
-              <span>At least 8 characters</span>
-            </div>
-            <div class="pwd-req-item" id="req-upper" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
-              <span class="pwd-req-icon" id="icon-upper">&bull;</span>
-              <span>At least 1 uppercase letter (A-Z)</span>
-            </div>
-            <div class="pwd-req-item" id="req-lower" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
-              <span class="pwd-req-icon" id="icon-lower">&bull;</span>
-              <span>At least 1 lowercase letter (a-z)</span>
-            </div>
-            <div class="pwd-req-item" id="req-num" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
-              <span class="pwd-req-icon" id="icon-num">&bull;</span>
-              <span>At least 1 number (0-9)</span>
-            </div>
-            <div class="pwd-req-item" id="req-special" style="display: flex; align-items: center; gap: 0.5rem; color: #64748b; font-weight: 500;">
-              <span class="pwd-req-icon" id="icon-special">&bull;</span>
-              <span>At least 1 special character (!@#$%^&*)</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Invite-Only Beta Code Field -->
-        <div class="form-group" id="invite-code-group" style="display: none;">
-          <label class="form-label" for="signup-invite-code">Beta Invite Code</label>
-          <input type="text" id="signup-invite-code" class="form-control" placeholder="e.g. RIMO-EARLY-BETA" style="text-transform: uppercase;">
-          <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Registration is currently invite-only during private beta testing.</div>
-        </div>
-
-        <button type="button" id="signup-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
-          Create Rimostage Account
-        </button>
-      </form>
-    </div>
+      </div>
+    </aside>
   </div>
 
   <script type="module">
     import { signIn, signUp, isAllowedEmailDomain, validateStrongPassword } from './js/auth.js';
     import { getSupabase } from './js/supabase.js';
 
-    let isAuthenticating = false;
-
-    // Clear active session when visiting or returning to login page via back button
-    async function revokeSessionOnLoginPage() {
-      if (isAuthenticating) return;
-      try {
-        const sb = await getSupabase();
-        await sb.auth.signOut().catch(() => {});
-        sessionStorage.removeItem('rimostage_redirect_after_login');
-      } catch (_) {}
-    }
-    revokeSessionOnLoginPage();
-    window.addEventListener('pageshow', revokeSessionOnLoginPage);
-
-    const tabLoginBtn = document.getElementById('tab-login-btn');
-    const tabSignupBtn = document.getElementById('tab-signup-btn');
-    const loginForm = document.getElementById('login-form');
-    const signupForm = document.getElementById('signup-form');
-    const resetForm = document.getElementById('reset-form');
+    const viewLogin = document.getElementById('view-login');
+    const viewReset = document.getElementById('view-reset');
+    const viewSignup = document.getElementById('view-signup');
     const authAlert = document.getElementById('auth-alert');
 
-    const btnShowForgot = document.getElementById('btn-show-forgot');
-    const btnBackToLogin = document.getElementById('btn-back-to-login');
-
-    const loginSubmitBtn = document.getElementById('login-submit-btn');
-    const signupSubmitBtn = document.getElementById('signup-submit-btn');
-    const resetSubmitBtn = document.getElementById('reset-submit-btn');
+    const stepLabel = document.getElementById('step-label');
+    const progressFill = document.getElementById('onboard-progress-fill');
+    const btnBack = document.getElementById('btn-step-back');
+    const btnNext = document.getElementById('btn-step-next');
 
     const loginEmailInput = document.getElementById('login-email');
     const loginPasswordInput = document.getElementById('login-password');
+    const loginSubmitBtn = document.getElementById('login-submit-btn');
+
+    const resetEmailInput = document.getElementById('reset-email');
+    const resetPasswordInput = document.getElementById('reset-password');
+    const resetSubmitBtn = document.getElementById('reset-submit-btn');
 
     const signupNameInput = document.getElementById('signup-name');
     const signupEmailInput = document.getElementById('signup-email');
     const signupPasswordInput = document.getElementById('signup-password');
     const signupInviteCodeInput = document.getElementById('signup-invite-code');
 
-    const resetEmailInput = document.getElementById('reset-email');
-    const resetPasswordInput = document.getElementById('reset-password');
-
-    const roleStudentBox = document.getElementById('role-box-student');
-    const roleHostBox = document.getElementById('role-box-host');
-
-    // Real-time password strength checklist
-    const reqLen = document.getElementById('req-len');
-    const reqUpper = document.getElementById('req-upper');
-    const reqLower = document.getElementById('req-lower');
-    const reqNum = document.getElementById('req-num');
-    const reqSpecial = document.getElementById('req-special');
-
-    const iconLen = document.getElementById('icon-len');
-    const iconUpper = document.getElementById('icon-upper');
-    const iconLower = document.getElementById('icon-lower');
-    const iconNum = document.getElementById('icon-num');
-    const iconSpecial = document.getElementById('icon-special');
-
-    function updateReqUI(el, iconEl, isMet) {
-      if (!el || !iconEl) return;
-      if (isMet) {
-        el.style.color = '#059669';
-        iconEl.innerHTML = '&#10003;';
-        iconEl.style.fontWeight = 'bold';
-      } else {
-        el.style.color = '#64748b';
-        iconEl.innerHTML = '&bull;';
-        iconEl.style.fontWeight = 'normal';
-      }
-    }
-
-    signupPasswordInput?.addEventListener('input', () => {
-      const val = signupPasswordInput.value;
-      updateReqUI(reqLen, iconLen, val.length >= 8);
-      updateReqUI(reqUpper, iconUpper, /[A-Z]/.test(val));
-      updateReqUI(reqLower, iconLower, /[a-z]/.test(val));
-      updateReqUI(reqNum, iconNum, /[0-9]/.test(val));
-      updateReqUI(reqSpecial, iconSpecial, /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`]/.test(val));
-    });
-
-    function showError(msg) {
-      let cleanMsg = msg || 'An error occurred. Please try again.';
-      if (typeof cleanMsg === 'string') {
-        if (cleanMsg.includes('<!DOCTYPE') || cleanMsg.includes('Unexpected token')) {
-          cleanMsg = 'Cannot reach backend server. Please make sure the app is opened at http://localhost:3030.';
-        } else if (cleanMsg.includes('Unregistered API key')) {
-          cleanMsg = 'Invalid or expired Supabase API key. Please verify your Supabase project keys in .env.';
-        } else if (cleanMsg.toLowerCase().includes('rate limit')) {
-          cleanMsg = 'Supabase email limit reached. In your Supabase dashboard (Authentication -> Providers -> Email), turn OFF "Confirm email" to register instantly without rate limits.';
-        }
-      }
-      authAlert.className = 'alert alert-error';
-      authAlert.style.background = 'rgba(239, 68, 68, 0.12)';
-      authAlert.style.color = '#dc2626';
-      authAlert.style.borderColor = 'rgba(239, 68, 68, 0.3)';
-      authAlert.textContent = cleanMsg;
-      authAlert.style.display = 'block';
-    }
-
-    function showSuccess(msg) {
-      authAlert.className = 'alert alert-success';
-      authAlert.style.background = 'rgba(5, 150, 105, 0.12)';
-      authAlert.style.color = '#059669';
-      authAlert.style.borderColor = 'rgba(5, 150, 105, 0.3)';
-      authAlert.textContent = msg;
-      authAlert.style.display = 'block';
-    }
-
-    function hideError() {
-      authAlert.style.display = 'none';
-    }
-
-    function setTab(tab) {
-      hideError();
-      const googleBtnText = document.getElementById('google-btn-text');
-      const googleBtn = document.getElementById('btn-google-auth');
-      if (tab === 'signup') {
-        tabSignupBtn.classList.add('active');
-        tabLoginBtn.classList.remove('active');
-        signupForm.style.display = 'block';
-        loginForm.style.display = 'none';
-        resetForm.style.display = 'none';
-        if (googleBtn) googleBtn.style.display = 'flex';
-        if (googleBtnText) googleBtnText.textContent = 'Sign up with Google';
-      } else if (tab === 'reset') {
-        tabLoginBtn.classList.remove('active');
-        tabSignupBtn.classList.remove('active');
-        loginForm.style.display = 'none';
-        signupForm.style.display = 'none';
-        resetForm.style.display = 'block';
-        resetEmailInput.value = loginEmailInput.value || '';
-        if (googleBtn) googleBtn.style.display = 'none';
-      } else {
-        tabLoginBtn.classList.add('active');
-        tabSignupBtn.classList.remove('active');
-        loginForm.style.display = 'block';
-        signupForm.style.display = 'none';
-        resetForm.style.display = 'none';
-        if (googleBtn) googleBtn.style.display = 'flex';
-        if (googleBtnText) googleBtnText.textContent = 'Sign in with Google';
-      }
-    }
-
-    // Google OAuth Handler
-    document.getElementById('btn-google-auth')?.addEventListener('click', async () => {
-      hideError();
-      try {
-        const sb = await getSupabase();
-        if (sb) {
-          const redirectUrl = window.location.origin + '/student-dashboard.html';
-          const { error } = await sb.auth.signInWithOAuth({
-            provider: 'google',
-            options: {
-              redirectTo: redirectUrl
-            }
-          });
-          if (error) throw error;
-        }
-      } catch (err) {
-        showError(err.message || 'Could not connect to Google sign-in. Please try email login.');
-      }
-    });
-
-    tabLoginBtn?.addEventListener('click', () => setTab('login'));
-    tabSignupBtn?.addEventListener('click', () => setTab('signup'));
-    btnShowForgot?.addEventListener('click', () => setTab('reset'));
-    btnBackToLogin?.addEventListener('click', () => setTab('login'));
-
-    // Role radio selection styling
-    function updateRoleBoxes() {
-      const checked = document.querySelector('input[name="signup-role"]:checked');
-      const selected = checked ? checked.value : 'student';
-      if (selected === 'host') {
-        roleHostBox?.classList.add('selected');
-        roleStudentBox?.classList.remove('selected');
-      } else {
-        roleStudentBox?.classList.add('selected');
-        roleHostBox?.classList.remove('selected');
-      }
-    }
-
-    roleStudentBox?.addEventListener('click', () => {
-      const radio = document.querySelector('input[name="signup-role"][value="student"]');
-      if (radio) radio.checked = true;
-      updateRoleBoxes();
-    });
-    roleHostBox?.addEventListener('click', () => {
-      const radio = document.querySelector('input[name="signup-role"][value="host"]');
-      if (radio) radio.checked = true;
-      updateRoleBoxes();
-    });
-
-    // Check protocol check (warn if opened via file://)
-    if (window.location.protocol === 'file:') {
-      showError('You are opening this file directly. For Rimostage to connect to the backend server and authenticate, please open http://localhost:3030/login.html in your browser.');
-    }
-
-    // Handle query params e.g. ?tab=signup&role=host or ?mode=signup&role=host or ?reason=inactivity
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('tab') === 'signup' || params.get('mode') === 'signup') {
-      setTab('signup');
-    }
-    if (params.get('role') === 'host') {
-      const radio = document.querySelector('input[name="signup-role"][value="host"]');
-      if (radio) radio.checked = true;
-    }
-    if (params.get('reason') === 'inactivity') {
-      showError('You were automatically signed out due to inactivity. Please sign in again to continue.');
-    }
-    updateRoleBoxes();
-
+    let currentStep = 1;
+    let selectedPersona = null;
+    let selectedRole = 'student';
+    let selectedGoal = null;
+    let selectedScale = null;
     let isInviteOnly = false;
+
     const isLocalAltPort = window.location.protocol === 'file:' || (['localhost', '127.0.0.1'].includes(window.location.hostname) && window.location.port && window.location.port !== '3030');
     const apiBase = isLocalAltPort ? 'http://localhost:3030' : '';
+
     fetch(`${apiBase}/api/system/settings`)
-      .then(res => {
-        const ct = res.headers.get('content-type') || '';
-        if (res.ok && ct.includes('application/json')) return res.json();
-        return {};
-      })
+      .then(res => (res.ok && (res.headers.get('content-type') || '').includes('application/json')) ? res.json() : {})
       .then(data => {
         if (data && data.inviteOnlyMode) {
           isInviteOnly = true;
@@ -451,88 +606,150 @@
       })
       .catch(() => {});
 
-    // --- Sign In Action ---
+    function showError(msg) {
+      authAlert.textContent = msg;
+      authAlert.style.display = 'block';
+    }
+    function hideError() {
+      authAlert.style.display = 'none';
+    }
+
+    function setMode(mode) {
+      hideError();
+      viewLogin.style.display = mode === 'login' ? 'block' : 'none';
+      viewReset.style.display = mode === 'reset' ? 'block' : 'none';
+      viewSignup.style.display = mode === 'signup' ? 'block' : 'none';
+      if (mode === 'reset') resetEmailInput.value = loginEmailInput.value || '';
+      if (mode === 'signup') renderStep();
+    }
+
+    document.getElementById('link-switch-to-signup')?.addEventListener('click', () => setMode('signup'));
+    document.getElementById('link-switch-to-login')?.addEventListener('click', () => setMode('login'));
+    document.getElementById('btn-show-forgot')?.addEventListener('click', () => setMode('reset'));
+    document.getElementById('btn-back-to-login')?.addEventListener('click', () => setMode('login'));
+
+    document.querySelectorAll('.js-google-auth').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        hideError();
+        try {
+          const sb = await getSupabase();
+          if (sb) {
+            const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/student-dashboard.html' } });
+            if (error) throw error;
+          }
+        } catch (err) {
+          showError(err.message || 'Could not connect to Google sign-in.');
+        }
+      });
+    });
+
+    document.querySelectorAll('#pill-group-role .onboard-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('#pill-group-role .onboard-pill').forEach(p => p.classList.remove('selected'));
+        pill.classList.add('selected');
+        selectedPersona = pill.dataset.persona;
+        selectedRole = pill.dataset.role;
+        selectedGoal = null;
+        selectedScale = null;
+        updateNextState();
+      });
+    });
+
+    function buildStepOptions() {
+      const goalBox = document.getElementById('pill-group-goal');
+      const scaleBox = document.getElementById('pill-group-scale');
+      const goals = selectedRole === 'host'
+        ? ['Host live classes & workshops', 'Sell QR event tickets', 'Run structured cohorts', 'Sell recorded courses']
+        : ['Join a live class', 'Attend an upcoming event', 'Enroll in a cohort', 'Learn at my own pace'];
+      const scales = selectedRole === 'host'
+        ? ['Just getting started', 'Under 100 attendees', '100 – 1,000 attendees', '1,000+ community']
+        : ['Live interactive sessions', 'Self-paced videos', 'In-person workshops', 'Cohort programs'];
+
+      document.getElementById('step2-question').textContent = selectedRole === 'host' ? 'What do you want to launch first?' : 'What brings you to Rimostage?';
+      document.getElementById('step3-question').textContent = selectedRole === 'host' ? 'How big is your audience?' : 'How do you prefer to learn?';
+
+      goalBox.innerHTML = goals.map(g => `<label class="onboard-pill ${selectedGoal === g ? 'selected' : ''}" data-val="${g}"><span class="onboard-pill-dot"></span><span>${g}</span></label>`).join('');
+      goalBox.querySelectorAll('.onboard-pill').forEach(p => p.addEventListener('click', () => {
+        goalBox.querySelectorAll('.onboard-pill').forEach(x => x.classList.remove('selected'));
+        p.classList.add('selected');
+        selectedGoal = p.dataset.val;
+        updateNextState();
+      }));
+
+      scaleBox.innerHTML = scales.map(s => `<label class="onboard-pill ${selectedScale === s ? 'selected' : ''}" data-val="${s}"><span class="onboard-pill-dot"></span><span>${s}</span></label>`).join('');
+      scaleBox.querySelectorAll('.onboard-pill').forEach(p => p.addEventListener('click', () => {
+        scaleBox.querySelectorAll('.onboard-pill').forEach(x => x.classList.remove('selected'));
+        p.classList.add('selected');
+        selectedScale = p.dataset.val;
+        updateNextState();
+      }));
+    }
+
+    function updateNextState() {
+      if (currentStep === 1) btnNext.disabled = !selectedPersona;
+      else if (currentStep === 2) btnNext.disabled = !selectedGoal;
+      else if (currentStep === 3) btnNext.disabled = !selectedScale;
+      else btnNext.disabled = false;
+    }
+
+    function renderStep() {
+      const names = { 1: '1/4. Compatibility', 2: '2/4. Your Goal', 3: '3/4. Preferences', 4: '4/4. Account' };
+      stepLabel.textContent = names[currentStep] || '';
+      progressFill.style.width = `${currentStep * 25}%`;
+      document.querySelectorAll('.onboard-step-pane').forEach(p => p.classList.toggle('active', parseInt(p.dataset.step, 10) === currentStep));
+      btnBack.style.visibility = currentStep === 1 ? 'hidden' : 'visible';
+      btnNext.textContent = currentStep === 4 ? 'Create Account' : 'Next';
+      if (currentStep === 2 || currentStep === 3) buildStepOptions();
+      updateNextState();
+    }
+
+    btnBack?.addEventListener('click', () => { if (currentStep > 1) { currentStep--; hideError(); renderStep(); } });
+    btnNext?.addEventListener('click', () => { if (currentStep < 4) { currentStep++; hideError(); renderStep(); } else { handleSignup(); } });
+
+    signupPasswordInput?.addEventListener('input', () => {
+      const v = signupPasswordInput.value;
+      const set = (id, ok) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('pass', ok);
+        el.textContent = (ok ? '✓ ' : '○ ') + el.textContent.slice(2);
+      };
+      set('chk-len', v.length >= 8);
+      set('chk-upper', /[A-Z]/.test(v));
+      set('chk-lower', /[a-z]/.test(v));
+      set('chk-num', /[0-9]/.test(v));
+      set('chk-special', /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~`]/.test(v));
+    });
+
     async function handleLogin() {
       hideError();
       const email = loginEmailInput.value.trim();
       const password = loginPasswordInput.value;
-
-      if (!email) {
-        showError('Please enter your email address.');
-        loginEmailInput.focus();
-        return;
-      }
-      if (!password) {
-        showError('Please enter your password.');
-        loginPasswordInput.focus();
-        return;
-      }
-
+      if (!email || !password) return showError('Please enter both your email and password.');
       loginSubmitBtn.disabled = true;
       loginSubmitBtn.textContent = 'Signing in...';
-
       try {
-        isAuthenticating = true;
         const data = await signIn({ email, password });
         const role = data?.role || data?.user?.user_metadata?.role || 'student';
         const redirectUrl = sessionStorage.getItem('rimostage_redirect_after_login');
         sessionStorage.removeItem('rimostage_redirect_after_login');
-
-        loginSubmitBtn.textContent = 'Success! Redirecting...';
-
-        setTimeout(() => {
-          if (redirectUrl) {
-            window.location.href = redirectUrl;
-          } else if (role === 'host') {
-            window.location.href = 'host-dashboard.html';
-          } else {
-            window.location.href = 'student-dashboard.html';
-          }
-        }, 200);
+        window.location.href = redirectUrl || (role === 'host' ? 'host-dashboard.html' : 'student-dashboard.html');
       } catch (err) {
-        isAuthenticating = false;
-        let msg = err.message || 'Invalid email or password';
-        if (msg.toLowerCase().includes('invalid login credentials') || msg.toLowerCase().includes('invalid credentials')) {
-          msg = 'Invalid email or password. If you forgot your password, click "Forgot password?" below to reset it instantly.';
-        }
-        showError(msg);
+        showError(err.message || 'Invalid email or password.');
         loginSubmitBtn.disabled = false;
-        loginSubmitBtn.textContent = 'Sign In';
+        loginSubmitBtn.textContent = 'Continue';
       }
     }
 
-    loginSubmitBtn?.addEventListener('click', handleLogin);
-    loginForm?.addEventListener('submit', (e) => { e.preventDefault(); handleLogin(); });
-    loginEmailInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleLogin(); });
-    loginPasswordInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleLogin(); });
-
-    // --- Reset Password Action ---
     async function handleReset() {
       hideError();
       const email = resetEmailInput.value.trim();
       const newPassword = resetPasswordInput.value;
-
-      if (!email) {
-        showError('Please enter your email address.');
-        resetEmailInput.focus();
-        return;
-      }
-      if (!newPassword) {
-        showError('Please enter a new password.');
-        resetPasswordInput.focus();
-        return;
-      }
-
+      if (!email || !isAllowedEmailDomain(email)) return showError('Enter a valid registered @gmail or @yahoo email.');
       const pwdCheck = validateStrongPassword(newPassword);
-      if (!pwdCheck.valid) {
-        showError(pwdCheck.message);
-        resetPasswordInput.focus();
-        return;
-      }
-
+      if (!pwdCheck.valid) return showError(pwdCheck.message);
       resetSubmitBtn.disabled = true;
-      resetSubmitBtn.textContent = 'Updating password...';
-
+      resetSubmitBtn.textContent = 'Updating...';
       try {
         const res = await fetch(`${apiBase}/api/auth/reset-password`, {
           method: 'POST',
@@ -540,147 +757,116 @@
           body: JSON.stringify({ email, newPassword })
         });
         const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || 'Failed to update password');
-        }
-
-        showSuccess('Password updated! Signing in...');
-        isAuthenticating = true;
+        if (!res.ok) throw new Error(data.error || 'Could not reset password.');
         const loginData = await signIn({ email, password: newPassword });
         const role = loginData?.role || loginData?.user?.user_metadata?.role || 'student';
-
-        setTimeout(() => {
-          if (role === 'host') {
-            window.location.href = 'host-dashboard.html';
-          } else {
-            window.location.href = 'student-dashboard.html';
-          }
-        }, 300);
+        window.location.href = role === 'host' ? 'host-dashboard.html' : 'student-dashboard.html';
       } catch (err) {
-        isAuthenticating = false;
-        showError(err.message || 'Failed to reset password');
+        showError(err.message || 'Password reset failed.');
         resetSubmitBtn.disabled = false;
-        resetSubmitBtn.textContent = 'Update Password & Sign In';
+        resetSubmitBtn.textContent = 'Update & Sign In';
       }
     }
 
-    resetSubmitBtn?.addEventListener('click', handleReset);
-    resetForm?.addEventListener('submit', (e) => { e.preventDefault(); handleReset(); });
-    resetEmailInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleReset(); });
-    resetPasswordInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleReset(); });
-
-    // --- Sign Up Action ---
     async function handleSignup() {
       hideError();
       const name = signupNameInput.value.trim();
       const email = signupEmailInput.value.trim();
       const password = signupPasswordInput.value;
-      const checkedRole = document.querySelector('input[name="signup-role"]:checked');
-      const role = checkedRole ? checkedRole.value : 'student';
-
-      if (!name) {
-        showError('Please enter your full name.');
-        signupNameInput.focus();
-        return;
-      }
-      if (!email) {
-        showError('Please enter your email address.');
-        signupEmailInput.focus();
-        return;
-      }
-      if (!isAllowedEmailDomain(email)) {
-        showError('Only @gmail and @yahoo email accounts are permitted on Rimostage.');
-        signupEmailInput.focus();
-        return;
-      }
-      if (!password) {
-        showError('Please enter a password.');
-        signupPasswordInput.focus();
-        return;
-      }
+      if (!name) return showError('Please enter your full name.');
+      if (!isAllowedEmailDomain(email)) return showError('Only @gmail and @yahoo email accounts are permitted.');
       const pwdCheck = validateStrongPassword(password);
-      if (!pwdCheck.valid) {
-        showError(pwdCheck.message);
-        signupPasswordInput.focus();
-        return;
-      }
+      if (!pwdCheck.valid) return showError(pwdCheck.message);
 
-      signupSubmitBtn.disabled = true;
-      signupSubmitBtn.textContent = 'Creating account...';
+      btnNext.disabled = true;
+      btnNext.textContent = 'Creating account...';
 
       if (isInviteOnly) {
         const code = signupInviteCodeInput?.value.trim();
-        if (!code) {
-          showError('A beta invite code is required to register during private beta.');
-          signupSubmitBtn.disabled = false;
-          signupSubmitBtn.textContent = 'Create Rimostage Account';
-          return;
-        }
-
+        if (!code) { btnNext.disabled = false; btnNext.textContent = 'Create Account'; return showError('Beta invite code required.'); }
         try {
-          const verifyRes = await fetch(`${apiBase}/api/beta/verify-code`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code })
-          });
-          const ct = verifyRes.headers.get('content-type') || '';
-          const verifyData = (verifyRes.ok && ct.includes('application/json')) ? await verifyRes.json() : { valid: false };
-          if (!verifyData.valid) {
-            showError(verifyData.message || 'Invalid or expired beta invite code.');
-            signupSubmitBtn.disabled = false;
-            signupSubmitBtn.textContent = 'Create Rimostage Account';
-            return;
-          }
-        } catch (vErr) {
-          showError('Could not verify invite code. Please try again.');
-          signupSubmitBtn.disabled = false;
-          signupSubmitBtn.textContent = 'Create Rimostage Account';
-          return;
-        }
+          const vRes = await fetch(`${apiBase}/api/beta/verify-code`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+          const vData = await vRes.json();
+          if (!vData.valid) { btnNext.disabled = false; btnNext.textContent = 'Create Account'; return showError(vData.message || 'Invalid invite code.'); }
+        } catch { btnNext.disabled = false; btnNext.textContent = 'Create Account'; return showError('Could not verify invite code.'); }
       }
 
       try {
-        isAuthenticating = true;
-        const result = await signUp({ email, password, full_name: name, role });
-        const userRole = result?.role || result?.user?.user_metadata?.role || role || 'student';
+        try { localStorage.setItem('rimostage_onboarding', JSON.stringify({ persona: selectedPersona, role: selectedRole, goal: selectedGoal, scale: selectedScale })); } catch (_) {}
+        const result = await signUp({ email, password, full_name: name, role: selectedRole });
+        const finalRole = result?.role || result?.user?.user_metadata?.role || selectedRole;
         const redirectUrl = sessionStorage.getItem('rimostage_redirect_after_login');
         sessionStorage.removeItem('rimostage_redirect_after_login');
-
-        signupSubmitBtn.textContent = 'Account created! Redirecting...';
-
-        setTimeout(() => {
-          if (redirectUrl) {
-            window.location.href = redirectUrl;
-          } else if (userRole === 'host') {
-            window.location.href = 'host-dashboard.html';
-          } else {
-            window.location.href = 'student-dashboard.html';
-          }
-        }, 200);
+        window.location.href = redirectUrl || (finalRole === 'host' ? 'host-dashboard.html' : 'student-dashboard.html');
       } catch (err) {
-        isAuthenticating = false;
-        showError(err.message || 'Failed to create account');
-        signupSubmitBtn.disabled = false;
-        signupSubmitBtn.textContent = 'Create Rimostage Account';
+        showError(err.message || 'Failed to create account.');
+        btnNext.disabled = false;
+        btnNext.textContent = 'Create Account';
       }
     }
 
-    signupSubmitBtn?.addEventListener('click', handleSignup);
-    signupForm?.addEventListener('submit', (e) => { e.preventDefault(); handleSignup(); });
-    signupNameInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSignup(); });
-    signupEmailInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSignup(); });
-    signupPasswordInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSignup(); });
+    loginSubmitBtn?.addEventListener('click', handleLogin);
+    loginEmailInput?.addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
+    loginPasswordInput?.addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
+    resetSubmitBtn?.addEventListener('click', handleReset);
+    signupPasswordInput?.addEventListener('keydown', e => { if (e.key === 'Enter') handleSignup(); });
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reason') === 'inactivity') showError('You were automatically signed out due to inactivity.');
+    if (params.get('role') === 'host') {
+      const hostPill = document.querySelector('#pill-group-role .onboard-pill[data-persona="creator"]');
+      if (hostPill) { hostPill.classList.add('selected'); selectedPersona = 'creator'; selectedRole = 'host'; }
+    }
+    setMode((params.get('tab') === 'signup' || params.get('mode') === 'signup') ? 'signup' : 'login');
   </script>
+  <script type="module">
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219j';
+    import { initThemeAndMenus, setPreviewSession } from './js/theme.js?v=20261219j';
+    initThemeAndMenus();
 
-  <footer style="margin-top: 3rem; padding: 2rem 1rem; text-align: center; font-size: 0.85rem; color: var(--text-muted); border-top: 1px solid var(--border-color);">
-    <div style="display: flex; justify-content: center; gap: 1.5rem; margin-bottom: 0.5rem;">
-      <a href="terms.html" style="color: var(--text-muted); text-decoration: none;">Terms of Service</a>
-      <a href="privacy.html" style="color: var(--text-muted); text-decoration: none;">Privacy Policy</a>
-      <a href="refund.html" style="color: var(--text-muted); text-decoration: none;">Refund Policy</a>
-    </div>
-    <div>&copy; 2026 Rimostage. All rights reserved.</div>
-  </footer>
+    if (PREVIEW_MODE) {
+      const goDash = (role, name, email) => {
+        const finalRole = role === 'host' ? 'host' : 'student';
+        const displayName = name || (finalRole === 'host' ? 'Adaeze Okafor' : 'Chidi Okeke');
+        const initials = displayName.split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase() || 'R';
+        setPreviewSession({
+          name: displayName,
+          email: email || (finalRole === 'host' ? 'adaeze@rimostage.com' : 'chidi@rimostage.com'),
+          role: finalRole,
+          initials
+        });
+        window.location.href = finalRole === 'host' ? 'host-dashboard.html' : 'student-dashboard.html';
+      };
 
-  <script src="js/cookie-consent.js"></script>
+      document.querySelectorAll('.js-google-auth').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const isHost = new URLSearchParams(window.location.search).get('role') === 'host'
+            || document.querySelector('#pill-group-role .onboard-pill.selected')?.dataset?.persona === 'creator';
+          goDash(isHost ? 'host' : 'student');
+        }, true);
+      });
+
+      document.getElementById('btn-login-submit')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const email = document.getElementById('login-email')?.value?.trim() || 'adaeze@rimostage.com';
+        const isStudent = email.toLowerCase().includes('student') || email.toLowerCase().includes('chidi');
+        goDash(isStudent ? 'student' : 'host', isStudent ? 'Chidi Okeke' : 'Adaeze Okafor', email);
+      }, true);
+
+      document.getElementById('btn-onboard-next')?.addEventListener('click', (e) => {
+        const selectedRole = document.querySelector('#pill-group-role .onboard-pill.selected')?.dataset?.persona;
+        const name = document.getElementById('signup-name')?.value?.trim();
+        const email = document.getElementById('signup-email')?.value?.trim();
+        if (name && email) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          goDash(selectedRole === 'creator' ? 'host' : 'student', name, email);
+        }
+      }, true);
+    }
+  </script>
 </body>
 </html>

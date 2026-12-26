@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Rimostage — Live Classes, QR Ticketing, Cohorts &amp; Direct Bank Payouts</title>
   <meta name="description" content="Host interactive live classes, sell tamper-proof QR tickets, run structured cohorts with certificates, and receive automatic Paystack payouts straight to your bank account.">
-  <link rel="stylesheet" href="css/styles.css?v=20261207">
+  <link rel="stylesheet" href="css/styles.css?v=20261219h">
   <link rel="icon" type="image/png" href="/r.png">
   <link rel="manifest" href="manifest.json">
   <style>
@@ -504,6 +504,7 @@
       </a>
 
       <nav class="nav-menu-desktop">
+        <a href="marketplace.html" class="nav-link-item">Marketplace</a>
         <a href="#how-it-works" class="nav-link-item">How It Works</a>
         <a href="#features" class="nav-link-item">Features</a>
         <a href="#estimator" class="nav-link-item">Payout Estimator</a>
@@ -512,6 +513,7 @@
       </nav>
 
       <div class="nav-actions">
+        <button type="button" class="topbar-icon-btn js-theme-toggle" title="Toggle Light/Dark Mode" aria-label="Toggle Light/Dark Mode"></button>
         <div id="nav-user" style="display: flex; gap: 0.75rem; align-items: center;">
           <a href="login.html" class="btn btn-secondary btn-sm hide-mobile">Sign In</a>
           <a href="login.html?tab=signup" class="btn btn-primary btn-sm">Get Started Free</a>
@@ -566,8 +568,8 @@
           </p>
 
           <div class="hero-actions">
-            <a href="login.html?tab=signup&role=host" class="btn btn-primary btn-lg">Start Hosting Free</a>
-            <a href="login.html?tab=signup&role=student" class="btn btn-secondary btn-lg">Join as Learner</a>
+            <a href="marketplace.html" class="btn btn-primary btn-lg">Explore Marketplace</a>
+            <a href="login.html?tab=signup&role=host" class="btn btn-secondary btn-lg">Start Hosting Free</a>
           </div>
 
           <div class="rs-trust-strip">
@@ -1053,50 +1055,91 @@
   </main>
 
   <!-- Footer -->
-  <footer class="footer">
-    <div class="footer-grid">
-      <div class="footer-brand">
-        <a href="index.html" class="brand" title="Rimostage">
-          <img src="logo.png" alt="Rimostage" style="height: 38px;">
-        </a>
-        <p style="margin-top: 0.75rem; font-size: 0.88rem; color: var(--text-secondary);">
-          Live classrooms, tamper-proof QR ticketing, structured cohorts, and direct Paystack bank payouts.
-        </p>
-      </div>
-      <div>
-        <div class="footer-title">Products</div>
-        <ul class="footer-links">
-          <li><a href="#features">Live Classroom Stage</a></li>
-          <li><a href="#features">QR Ticketing &amp; Scanner</a></li>
-          <li><a href="#estimator">Payout Estimator</a></li>
-          <li><a href="#demo">Interactive Demo</a></li>
-        </ul>
-      </div>
-      <div>
-        <div class="footer-title">Platform</div>
-        <ul class="footer-links">
-          <li><a href="login.html">Sign In</a></li>
-          <li><a href="login.html?tab=signup&role=host">Start Hosting Free</a></li>
-          <li><a href="login.html?tab=signup&role=student">Join as Learner</a></li>
-          <li><a href="#faq">FAQ</a></li>
-        </ul>
-      </div>
-      <div>
-        <div class="footer-title">Legal</div>
-        <ul class="footer-links">
-          <li><a href="terms.html">Terms of Service</a></li>
-          <li><a href="privacy.html">Privacy Policy</a></li>
-          <li><a href="refund.html">Refund Policy</a></li>
-        </ul>
-      </div>
-    </div>
+  <footer class="rs-mega-footer">
+    <div class="rs-footer-stars" aria-hidden="true"></div>
+    <div class="rs-footer-inner">
+      <div class="rs-footer-grid">
+        <!-- Col 1: Brand & Socials -->
+        <div>
+          <a href="index.html" class="brand" title="Rimostage" style="display:inline-flex;align-items:center;margin-bottom:0.85rem;">
+            <img src="logo.png" alt="Rimostage" style="height: 36px;">
+          </a>
+          <p class="rs-footer-desc">
+            Built for live classrooms, ticketed events, and direct Paystack bank payouts — without borders.
+          </p>
+          <div class="rs-footer-socials">
+            <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram" class="rs-social-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+            </a>
+            <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" class="rs-social-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
+            </a>
+            <a href="https://x.com" target="_blank" rel="noopener noreferrer" aria-label="X" class="rs-social-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l11.733 16h4.267l-11.733 -16z"/><path d="M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772"/></svg>
+            </a>
+            <a href="https://youtube.com" target="_blank" rel="noopener noreferrer" aria-label="YouTube" class="rs-social-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z"/><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02"/></svg>
+            </a>
+          </div>
+        </div>
 
-    <div class="footer-bottom">
-      <div>&copy; 2026 Rimostage. All rights reserved.</div>
-      <div style="display: flex; gap: 1.5rem;">
-        <a href="terms.html" style="color: var(--text-muted); text-decoration: none;">Terms</a>
-        <a href="privacy.html" style="color: var(--text-muted); text-decoration: none;">Privacy</a>
-        <a href="refund.html" style="color: var(--text-muted); text-decoration: none;">Refunds</a>
+        <!-- Col 2: Features -->
+        <div>
+          <ul class="rs-footer-col-links">
+            <li><a href="#features">Live Rooms</a></li>
+            <li><a href="marketplace.html">Marketplace</a></li>
+            <li><a href="course.html">Courses</a></li>
+            <li><a href="cohort.html">Cohorts &amp; Circles</a></li>
+            <li><a href="ticket.html">QR Tickets</a></li>
+            <li><a href="checkin.html">Door Scanner</a></li>
+            <li><a href="#estimator">Direct Payouts</a></li>
+          </ul>
+        </div>
+
+        <!-- Col 3: Platform -->
+        <div>
+          <ul class="rs-footer-col-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="#how-it-works">How It Works</a></li>
+            <li><a href="#demo">Live Demo</a></li>
+            <li><a href="host-dashboard.html">Host Studio</a></li>
+            <li><a href="student-dashboard.html">Student Space</a></li>
+            <li><a href="#faq">FAQs</a></li>
+            <li><a href="login.html">Sign In</a></li>
+          </ul>
+        </div>
+
+        <!-- Col 4: Support & Quick Launch -->
+        <div>
+          <p class="rs-footer-desc" style="margin-bottom:0.85rem;">
+            If you need any help launching your live stage or event, reach us anytime.
+          </p>
+          <div style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.84rem;color:#cbd5e1;margin-bottom:1.15rem;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            <span>Rimotech Studios, Lagos &amp; London &bull; support@rimostage.com</span>
+          </div>
+          <div class="rs-footer-cta-row">
+            <a href="login.html?tab=signup&role=host" class="rs-footer-pill-btn">
+              <small>Host on Rimostage</small>
+              <strong>Start Teaching</strong>
+            </a>
+            <a href="marketplace.html" class="rs-footer-pill-btn">
+              <small>Explore Live</small>
+              <strong>Marketplace</strong>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="rs-footer-watermark" aria-hidden="true">rimostage</div>
+
+      <div class="rs-footer-bottom">
+        <div>&copy; 2026 All Rights Reserved. Rimostage by Rimotech.</div>
+        <div style="display:flex;gap:1.5rem;flex-wrap:wrap;">
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+          <a href="refund.html">Refunds</a>
+        </div>
       </div>
     </div>
   </footer>
@@ -1351,6 +1394,14 @@
         }
       });
     });
+  </script>
+  <script type="module">
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219k';
+    import { initThemeAndMenus, hydratePublicNavbar } from './js/theme.js?v=20261219k';
+    initThemeAndMenus();
+    if (PREVIEW_MODE) {
+      hydratePublicNavbar(document.getElementById('nav-user'), { previewMode: true });
+    }
   </script>
 </body>
 </html>

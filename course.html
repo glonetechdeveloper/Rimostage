@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Course Details — Rimostage</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=20261219j">
   <link rel="icon" type="image/png" href="/r.png">
 </head>
 <body>
@@ -13,20 +13,18 @@
       <a href="index.html" class="brand" title="Rimostage">
         <img src="logo.png" alt="Rimostage">
       </a>
-      <div style="display: flex; align-items: center; gap: 0.75rem;">
-        <a id="btn-back-to-dashboard" href="host-dashboard.html" class="btn btn-secondary btn-sm" style="font-size: 0.82rem; padding: 0.4rem 0.85rem;">
-          &larr; Back to Dashboard
+      <div id="pub-nav-actions" style="display: flex; align-items: center; gap: 0.65rem;">
+        <a id="btn-back-to-dashboard" href="marketplace.html" class="btn btn-secondary btn-sm" style="font-size: 0.82rem; padding: 0.4rem 0.85rem;">
+          &larr; Marketplace
         </a>
-        <nav class="nav-links">
-          <div id="nav-user">
-            <!-- Rendered by auth.js -->
-          </div>
-        </nav>
+        <div id="nav-user" style="display:flex;align-items:center;gap:0.65rem;"></div>
       </div>
     </header>
   </div>
 
-  <main class="container" style="padding-top: 5.5rem; max-width: 1160px; margin: 0 auto;">
+  <div id="editorial-preview-root" style="display: none;"></div>
+
+  <main id="live-course-main" class="container" style="padding-top: 5.5rem; max-width: 1160px; margin: 0 auto;">
     <div id="course-header">
       <div style="color: var(--text-muted); padding: 2rem; text-align: center;">Loading course details...</div>
     </div>
@@ -488,8 +486,22 @@
   </div>
 
   <script type="module">
-    import { initCoursePage } from './js/courses.js';
-    initCoursePage();
+    import { PREVIEW_MODE } from './js/preview-data.js?v=20261219j';
+    import { initThemeAndMenus, hydratePublicNavbar } from './js/theme.js?v=20261219j';
+
+    initThemeAndMenus();
+    if (PREVIEW_MODE) {
+      const liveMain = document.getElementById('live-course-main');
+      const previewRoot = document.getElementById('editorial-preview-root');
+      if (liveMain) liveMain.style.display = 'none';
+      if (previewRoot) previewRoot.style.display = 'block';
+      hydratePublicNavbar(document.getElementById('nav-user'), { previewMode: true });
+      const { renderEditorialPreview } = await import('./js/detail-preview.js?v=20261219j');
+      renderEditorialPreview(previewRoot, 'course');
+    } else {
+      const { initCoursePage } = await import('./js/courses.js');
+      initCoursePage();
+    }
   </script>
 </body>
 </html>

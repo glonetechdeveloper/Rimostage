@@ -589,6 +589,8 @@ function formatPrice(kobo) {
 
 // --- 1. INITIALIZATION ---
 export async function initDashboardApp() {
+  setupSidebarToggle();
+  setupNavigation();
   currentUser = await getCurrentUser();
   if (!currentUser) {
     sessionStorage.setItem('rimostage_redirect_after_login', window.location.pathname + window.location.hash);
@@ -608,8 +610,6 @@ export async function initDashboardApp() {
   currentRole = currentUser.profile?.role || 'student';
   renderUserProfileUI();
   setupRoleSwitcher();
-  setupSidebarToggle();
-  setupNavigation();
   setupSearchEngine();
   setupPrivateMeetJoiner();
   setupPromoManager();
@@ -752,50 +752,22 @@ export function setRoleMode(mode, save = true) {
 }
 
 function setupRoleSwitcher() {
-  const btnLearner = document.getElementById('btn-role-learner');
-  const btnHost = document.getElementById('btn-role-host');
+  // Strict role isolation: hosts see only host workspace, students see only learner workspace
+  const isHostDashboard = window.location.pathname.includes('host-dashboard');
+  const isStudentDashboard = window.location.pathname.includes('student-dashboard');
 
-  // Learners cannot switch into Host Studio — turn Host button into Instructor Sign-Up suggestion
-  if (currentRole !== 'host') {
-    if (btnHost) {
-      btnHost.title = 'Sign up as an Instructor to unlock Hosting Studio';
-      btnHost.innerHTML = `<span class="role-btn-text">Teach (Sign Up)</span>`;
-      btnHost.addEventListener('click', () => {
-        window.location.href = '/login.html?mode=signup&role=host';
-      });
+  if (currentRole === 'host') {
+    if (isStudentDashboard) {
+      window.location.replace('/host-dashboard.html');
+      return;
+    }
+    setRoleMode('host', false);
+  } else {
+    if (isHostDashboard) {
+      window.location.replace('/student-dashboard.html');
+      return;
     }
     setRoleMode('learner', false);
-    if (btnLearner) {
-      btnLearner.addEventListener('click', () => setRoleMode('learner'));
-    }
-    return;
-  }
-
-  // For verified Hosts: allow switching between Learner & Host Studio
-  let initialMode = sessionStorage.getItem('rimostage_session_role_mode');
-  if (!initialMode) {
-    if (window.location.pathname.includes('host-dashboard')) {
-      initialMode = 'host';
-    } else if (window.location.pathname.includes('student-dashboard')) {
-      initialMode = 'learner';
-    } else {
-      initialMode = localStorage.getItem('rimostage_active_role_mode') || 'host';
-    }
-  }
-
-  setRoleMode(initialMode, false);
-
-  if (btnLearner) {
-    btnLearner.addEventListener('click', () => {
-      sessionStorage.setItem('rimostage_session_role_mode', 'learner');
-      setRoleMode('learner');
-    });
-  }
-  if (btnHost) {
-    btnHost.addEventListener('click', () => {
-      sessionStorage.setItem('rimostage_session_role_mode', 'host');
-      setRoleMode('host');
-    });
   }
 }
 
@@ -816,13 +788,12 @@ function setupSidebarToggle() {
   }
 
   // Hamburger button (opens mobile drawer on mobile, toggles minimization on desktop)
-  if (toggleBtn && wrapper) {
+  if (toggleBtn && wrapper && !toggleBtn.dataset.bound) {
+    toggleBtn.dataset.bound = '1';
     toggleBtn.addEventListener('click', () => {
       if (window.innerWidth <= 960) {
-        // Mobile drawer toggle
         wrapper.classList.toggle('mobile-sidebar-open');
       } else {
-        // Desktop minimization toggle
         const minimized = wrapper.classList.toggle('sidebar-minimized');
         localStorage.setItem('rimostage_sidebar_minimized', minimized);
       }
@@ -830,7 +801,8 @@ function setupSidebarToggle() {
   }
 
   // Dedicated Desktop Arrow Button inside sidebar header (pointing in to shrink, out to expand)
-  if (desktopCollapseBtn && wrapper) {
+  if (desktopCollapseBtn && wrapper && !desktopCollapseBtn.dataset.bound) {
+    desktopCollapseBtn.dataset.bound = '1';
     desktopCollapseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const minimized = wrapper.classList.toggle('sidebar-minimized');
