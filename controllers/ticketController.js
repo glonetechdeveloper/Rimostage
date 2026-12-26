@@ -78,7 +78,7 @@ export async function purchaseFreeTicket(req, res) {
     res.json({
       success: true,
       ticket: ticketRecord,
-      newBalanceKobo: newStudentBal,
+      newBalanceKobo: newStudentBal,   // potential bug I'll come back to this
       reference: ref
     });
   } catch (err) {
